@@ -6,7 +6,9 @@ from django.contrib import messages
 from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm
 from django.db.models import Count, Q
 from django.utils import timezone
+from django.http import JsonResponse
 from helpdesk.models import Ticket, AuditLog
+from accounts.models import UserProfile, MFALog
 
 
 def get_client_ip(request):
@@ -340,3 +342,506 @@ def user_create(request):
             return redirect('user_detail', user_id=user.pk)
 
     return render(request, 'accounts/user_create.html')
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# MFA — Face Recognition + TOTP Backup
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def get_client_ip_mfa(request):
+    xff = request.META.get('HTTP_X_FORWARDED_FOR')
+    return xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR','')
+
+
+def log_mfa(user, method, result, request, confidence=None, note=''):
+    from accounts.models import MFALog
+    MFALog.objects.create(
+        user=user, method=method, result=result,
+        ip_address=get_client_ip_mfa(request),
+        user_agent=request.META.get('HTTP_USER_AGENT','')[:300],
+        confidence=confidence, note=note)
+
+
+def mfa_verify(request):
+    """
+    Step 2 of login — shown after password is accepted.
+    Tries face recognition first; if no camera/face, falls back to TOTP.
+    Session key 'mfa_user_id' must be set by login_view before redirecting here.
+    """
+    user_id = request.session.get('mfa_user_id')
+    if not user_id:
+        return redirect('login')
+
+    user = get_object_or_404(User, pk=user_id)
+    profile = user.profile
+    error   = None
+
+    # Check if face is locked
+    if profile.face_locked_until:
+        from django.utils import timezone
+        if timezone.now() < profile.face_locked_until:
+            remaining = int((profile.face_locked_until - timezone.now()).total_seconds() / 60)
+            error = f'Face recognition locked for {remaining} more minutes due to too many failures. Use your authenticator app instead.'
+
+    if request.method == 'POST':
+        method = request.POST.get('method','face')
+
+        # ── Face Recognition ─────────────────────────────────────────────────
+        if method == 'face':
+            import json, math
+            embedding_json = request.POST.get('embedding','')
+            try:
+                incoming = json.loads(embedding_json)
+                stored   = json.loads(profile.face_embedding)
+
+                # Cosine similarity between embeddings
+                def cosine_sim(a, b):
+                    dot   = sum(x*y for x,y in zip(a,b))
+                    mag_a = math.sqrt(sum(x*x for x in a))
+                    mag_b = math.sqrt(sum(x*x for x in b))
+                    return dot / (mag_a * mag_b) if mag_a and mag_b else 0
+
+                # Handle stored as list of embeddings (averaged from enrollment)
+                if isinstance(stored[0], list):
+                    similarities = [cosine_sim(incoming, s) for s in stored]
+                    confidence = max(similarities)
+                else:
+                    confidence = cosine_sim(incoming, stored)
+
+                THRESHOLD = 0.75  # Tune: higher = stricter
+
+                if confidence >= THRESHOLD:
+                    # PASS
+                    profile.face_fail_count = 0
+                    profile.face_locked_until = None
+                    profile.save(update_fields=['face_fail_count','face_locked_until'])
+                    log_mfa(user,'FACE','PASS',request,confidence=round(confidence,3))
+                    _complete_login(request, user)
+                    return redirect(request.session.pop('mfa_next','/dashboard/'))
+                else:
+                    # FAIL
+                    profile.face_fail_count += 1
+                    if profile.face_fail_count >= 5:
+                        from datetime import timedelta
+                        from django.utils import timezone
+                        profile.face_locked_until = timezone.now() + timedelta(minutes=15)
+                        log_mfa(user,'FACE','LOCKED',request,confidence=round(confidence,3),
+                                note='Locked after 5 failures')
+                    else:
+                        log_mfa(user,'FACE','FAIL',request,confidence=round(confidence,3))
+                    profile.save(update_fields=['face_fail_count','face_locked_until'])
+                    error = f'Face not recognised (confidence {confidence:.1%}). Try better lighting, or use your authenticator app.'
+
+            except Exception as e:
+                error = 'Face verification failed — could not process embedding. Try again or use backup.'
+                log_mfa(user,'FACE','FAIL',request,note=str(e)[:100])
+
+        # ── TOTP ─────────────────────────────────────────────────────────────
+        elif method == 'totp':
+            import pyotp
+            code = request.POST.get('totp_code','').strip().replace(' ','')
+            totp = pyotp.TOTP(profile.totp_secret)
+            if totp.verify(code, valid_window=1):
+                log_mfa(user,'TOTP','PASS',request)
+                _complete_login(request, user)
+                return redirect(request.session.pop('mfa_next','/dashboard/'))
+            else:
+                error = 'Invalid authenticator code. Check time sync and try again.'
+                log_mfa(user,'TOTP','FAIL',request)
+
+        # ── Backup Code ───────────────────────────────────────────────────────
+        elif method == 'backup':
+            import json
+            code    = request.POST.get('backup_code','').strip().upper()
+            try:
+                codes = json.loads(profile.totp_backup_codes or '[]')
+                if code in codes:
+                    codes.remove(code)
+                    profile.totp_backup_codes = json.dumps(codes)
+                    profile.save(update_fields=['totp_backup_codes'])
+                    log_mfa(user,'BACKUP','PASS',request,
+                            note=f'{len(codes)} backup codes remaining')
+                    _complete_login(request, user)
+                    return redirect(request.session.pop('mfa_next','/dashboard/'))
+                else:
+                    error = 'Invalid backup code.'
+                    log_mfa(user,'BACKUP','FAIL',request)
+            except Exception:
+                error = 'Backup code error.'
+
+    return render(request, 'accounts/mfa_verify.html', {
+        'user':          user,
+        'profile':       profile,
+        'error':         error,
+        'face_enabled':  profile.face_mfa_enabled and bool(profile.face_embedding),
+        'totp_enabled':  profile.totp_enabled and bool(profile.totp_secret),
+    })
+
+
+def _complete_login(request, user):
+    """Finalize login after successful MFA — clear temp session keys."""
+    from django.contrib.auth import login
+    user.backend = 'django.contrib.auth.backends.ModelBackend'
+    login(request, user)
+    request.session.pop('mfa_user_id', None)
+    try:
+        request.session['user_theme'] = user.profile.theme
+    except Exception:
+        pass
+
+
+def face_enroll(request):
+    """
+    Staff member captures 5 face images → embeddings stored in UserProfile.
+    Admin can also enroll other users by passing ?user_id=<pk>.
+    """
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    target_id = request.GET.get('user_id', request.user.pk)
+    if int(target_id) != request.user.pk and not request.user.is_superuser:
+        messages.error(request, 'Only admins can enroll other users.')
+        return redirect('profile')
+
+    target = get_object_or_404(User, pk=target_id)
+    profile = target.profile
+
+    if request.method == 'POST' and request.content_type == 'application/json':
+        import json, math
+        data = json.loads(request.body)
+        embeddings = data.get('embeddings', [])
+
+        if len(embeddings) < 3:
+            return JsonResponse({'ok': False, 'error': 'Need at least 3 face captures.'})
+
+        # Average the embeddings for robustness
+        n   = len(embeddings)
+        dim = len(embeddings[0])
+        avg = [sum(e[i] for e in embeddings) / n for i in range(dim)]
+
+        from django.utils import timezone
+        profile.face_embedding    = json.dumps(embeddings)  # store all for comparison
+        profile.face_mfa_enabled  = True
+        profile.mfa_enabled       = True
+        profile.face_enrolled_at  = timezone.now()
+        profile.face_fail_count   = 0
+        profile.face_locked_until = None
+        profile.save(update_fields=['face_embedding','face_mfa_enabled','mfa_enabled',
+                                    'face_enrolled_at','face_fail_count','face_locked_until'])
+
+        log_mfa(target, 'FACE', 'PASS', request, note=f'Enrollment: {n} captures stored')
+
+        # Log in audit trail
+        try:
+            from helpdesk.models import AuditLog
+            AuditLog.objects.create(
+                user=request.user,
+                action=AuditLog.ACTION_UPDATE,
+                model_name='UserProfile',
+                object_id=str(target.pk),
+                object_repr=str(target.username),
+                ip_address=get_client_ip_mfa(request),
+                notes=f'Face MFA enrolled for {target.username}')
+        except Exception:
+            pass
+
+        return JsonResponse({'ok': True, 'captures': n,
+                             'message': f'Face enrolled with {n} captures. MFA is now active.'})
+
+    # Setup TOTP if not already done
+    if not profile.totp_secret:
+        import pyotp, json
+        profile.totp_secret = pyotp.random_base32()
+        # Generate 8 backup codes
+        import secrets
+        codes = [secrets.token_hex(4).upper() for _ in range(8)]
+        profile.totp_backup_codes = json.dumps(codes)
+        profile.save(update_fields=['totp_secret','totp_backup_codes'])
+
+    import pyotp
+    totp_uri = pyotp.totp.TOTP(profile.totp_secret).provisioning_uri(
+        name=target.email or target.username,
+        issuer_name='BeitDesk — Beitbridge Municipality')
+
+    return render(request, 'accounts/face_enroll.html', {
+        'target':   target,
+        'profile':  profile,
+        'totp_uri': totp_uri,
+        'is_self':  target == request.user,
+    })
+
+
+def mfa_settings(request):
+    """User can toggle MFA on/off, reset face, reset TOTP."""
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    profile = request.user.profile
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+
+        if action == 'disable_face':
+            profile.face_mfa_enabled = False
+            profile.face_embedding   = ''
+            profile.face_enrolled_at = None
+            profile.face_fail_count  = 0
+            profile.face_locked_until = None
+            if not profile.totp_enabled:
+                profile.mfa_enabled = False
+            profile.save()
+            messages.success(request, 'Face recognition disabled.')
+            log_mfa(request.user,'FACE','PASS',request,note='Face MFA disabled by user')
+
+        elif action == 'disable_totp':
+            profile.totp_enabled = False
+            profile.totp_secret  = ''
+            if not profile.face_mfa_enabled:
+                profile.mfa_enabled = False
+            profile.save()
+            messages.success(request, 'Authenticator app disabled.')
+
+        elif action == 'setup_totp':
+            import pyotp
+            totp_code = request.POST.get('totp_code','').strip()
+            totp = pyotp.TOTP(profile.totp_secret)
+            if totp.verify(totp_code, valid_window=1):
+                profile.totp_enabled = True
+                profile.mfa_enabled  = True
+                profile.save(update_fields=['totp_enabled','mfa_enabled'])
+                messages.success(request, 'Authenticator app set up successfully!')
+                log_mfa(request.user,'TOTP','PASS',request,note='TOTP setup confirmed')
+            else:
+                messages.error(request, 'Invalid code. Check your authenticator app and try again.')
+
+        elif action == 'regen_backup':
+            import secrets, json
+            codes = [secrets.token_hex(4).upper() for _ in range(8)]
+            profile.totp_backup_codes = json.dumps(codes)
+            profile.save(update_fields=['totp_backup_codes'])
+            messages.success(request, 'New backup codes generated. Save them safely!')
+
+        elif action == 'toggle_mfa':
+            # Master on/off switch for MFA
+            if profile.mfa_enabled:
+                profile.mfa_enabled = False
+                profile.save(update_fields=['mfa_enabled'])
+                log_mfa(request.user, 'FACE', 'PASS', request,
+                        note='MFA disabled by user')
+                messages.success(request, 'MFA has been disabled. Your account now uses password only.')
+            else:
+                # Can only enable if at least one method is set up
+                if profile.face_mfa_enabled or profile.totp_enabled:
+                    profile.mfa_enabled = True
+                    profile.save(update_fields=['mfa_enabled'])
+                    log_mfa(request.user, 'FACE', 'PASS', request,
+                            note='MFA enabled by user')
+                    messages.success(request, 'MFA enabled. You will be asked to verify on next login.')
+                else:
+                    messages.error(request,
+                        'Set up Face Recognition or an Authenticator App first, then enable MFA.')
+
+        elif action == 'unlock_face' and request.user.is_superuser:
+            target = get_object_or_404(User, pk=request.POST.get('user_id'))
+            p = target.profile
+            p.face_fail_count = 0
+            p.face_locked_until = None
+            p.save(update_fields=['face_fail_count','face_locked_until'])
+            messages.success(request, f'Face lock cleared for {target.username}.')
+
+        return redirect('mfa_settings')
+
+    import json, pyotp
+    # Always generate TOTP secret if none exists
+    if not profile.totp_secret:
+        profile.totp_secret = pyotp.random_base32()
+        import secrets, json
+        codes = [secrets.token_hex(4).upper() for _ in range(8)]
+        profile.totp_backup_codes = json.dumps(codes)
+        profile.save(update_fields=['totp_secret','totp_backup_codes'])
+
+    # Always provide totp_uri so QR code renders (needed for setup AND re-scan)
+    totp_uri = pyotp.totp.TOTP(profile.totp_secret).provisioning_uri(
+        name=request.user.email or request.user.username,
+        issuer_name='BeitDesk — Beitbridge Municipality')
+
+    backup_codes = []
+    if profile.totp_backup_codes:
+        try: backup_codes = json.loads(profile.totp_backup_codes)
+        except: pass
+
+    mfa_logs = MFALog.objects.filter(user=request.user).order_by('-created_at')[:20]
+
+    return render(request, 'accounts/mfa_settings.html', {
+        'profile':      profile,
+        'totp_uri':     totp_uri,
+        'backup_codes': backup_codes,
+        'mfa_logs':     mfa_logs,
+    })
+
+
+def api_face_verify(request):
+    """
+    POST — verify a face embedding against the stored profile.
+    Used by the mfa_verify page for real-time feedback.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+
+    user_id = request.session.get('mfa_user_id')
+    if not user_id:
+        return JsonResponse({'ok': False, 'error': 'No MFA session'}, status=403)
+
+    import json, math
+    user    = get_object_or_404(User, pk=user_id)
+    profile = user.profile
+    data    = json.loads(request.body)
+    incoming = data.get('embedding', [])
+
+    if not incoming or not profile.face_embedding:
+        return JsonResponse({'ok': False, 'confidence': 0, 'pass': False})
+
+    stored = json.loads(profile.face_embedding)
+
+    def cosine_sim(a, b):
+        dot   = sum(x*y for x,y in zip(a,b))
+        mag_a = math.sqrt(sum(x*x for x in a))
+        mag_b = math.sqrt(sum(x*x for x in b))
+        return dot / (mag_a * mag_b) if mag_a and mag_b else 0
+
+    if isinstance(stored[0], list):
+        confidence = max(cosine_sim(incoming, s) for s in stored)
+    else:
+        confidence = cosine_sim(incoming, stored)
+
+    return JsonResponse({
+        'ok':         True,
+        'confidence': round(confidence, 4),
+        'pass':       confidence >= 0.75,
+        'threshold':  0.75,
+    })
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Terms & Conditions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def terms_view(request):
+    """Public T&C page — no login required."""
+    from accounts.models import TermsVersion
+    terms = TermsVersion.objects.filter(is_current=True).first()
+    return render(request, 'accounts/terms.html', {'terms': terms})
+
+
+@login_required
+def terms_accept(request):
+    """
+    Shown after first login or when T&C version changes.
+    User must accept before accessing the system.
+    """
+    from accounts.models import TermsVersion, UserTermsAcceptance
+    terms = TermsVersion.objects.filter(is_current=True).first()
+
+    if not terms:
+        # No T&C configured yet — skip
+        return redirect(request.GET.get('next', '/dashboard/'))
+
+    profile = request.user.profile
+    if profile.terms_accepted and profile.terms_version == terms.version:
+        return redirect('/dashboard/')
+
+    if request.method == 'POST':
+        if request.POST.get('accept') == 'yes':
+            profile.terms_accepted    = True
+            profile.terms_accepted_at = timezone.now()
+            profile.terms_version     = terms.version
+            profile.save(update_fields=['terms_accepted','terms_accepted_at','terms_version'])
+
+            UserTermsAcceptance.objects.create(
+                user=request.user, version=terms,
+                ip_address=get_client_ip_mfa(request),
+                user_agent=request.META.get('HTTP_USER_AGENT','')[:300])
+
+            messages.success(request, 'Terms accepted. Welcome to BeitDesk.')
+            return redirect('/dashboard/')
+        else:
+            # Declined — log them out
+            from django.contrib.auth import logout as auth_logout
+            auth_logout(request)
+            messages.warning(request,
+                'You must accept the Terms & Conditions to use BeitDesk.')
+            return redirect('login')
+
+    return render(request, 'accounts/terms_accept.html', {'terms': terms})
+
+
+@login_required
+def terms_admin(request):
+    """Admin page to publish new T&C versions."""
+    if not request.user.is_superuser:
+        messages.error(request, 'Only administrators can manage T&C versions.')
+        return redirect('dashboard')
+
+    from accounts.models import TermsVersion
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'publish':
+            version = request.POST.get('version','').strip()
+            content = request.POST.get('content','').strip()
+            date    = request.POST.get('effective_date','')
+            if not version or not content or not date:
+                messages.error(request,'Version, content and effective date are required.')
+            elif TermsVersion.objects.filter(version=version).exists():
+                messages.error(request,f'Version {version} already exists.')
+            else:
+                terms = TermsVersion.objects.create(
+                    version=version, content=content,
+                    effective_date=date, is_current=True,
+                    created_by=request.user)
+                # Reset all users' acceptance so they re-accept on next login
+                UserProfile.objects.all().update(
+                    terms_accepted=False, terms_version='')
+                messages.success(request,
+                    f'T&C v{version} published. All users will be prompted to re-accept.')
+                try:
+                    from helpdesk.models import AuditLog
+                    AuditLog.objects.create(
+                        user=request.user, action=AuditLog.ACTION_CREATE,
+                        model_name='TermsVersion', object_id=str(terms.pk),
+                        object_repr=str(terms), notes='New T&C version published')
+                except Exception: pass
+        return redirect('terms_admin')
+
+    versions   = TermsVersion.objects.all()
+    from accounts.models import UserTermsAcceptance
+    recent_acc = UserTermsAcceptance.objects.select_related(
+        'user','version').order_by('-accepted_at')[:20]
+    return render(request, 'accounts/terms_admin.html', {
+        'versions': versions, 'recent_acceptances': recent_acc})
+
+
+def user_edit(request, user_id):
+    """Edit a user's details — staff can edit non-admins, admins can edit anyone."""
+    if not request.user.is_staff:
+        messages.error(request,'Access denied.')
+        return redirect('dashboard')
+    target = get_object_or_404(User, pk=user_id)
+    if target.is_superuser and not request.user.is_superuser:
+        messages.error(request,'Only administrators can edit admin accounts.')
+        return redirect('user_list')
+    if request.method == 'POST':
+        target.first_name = request.POST.get('first_name','').strip()
+        target.last_name  = request.POST.get('last_name','').strip()
+        target.email      = request.POST.get('email','').strip()
+        if request.user.is_superuser:
+            target.is_staff     = request.POST.get('is_staff') == 'on'
+            target.is_superuser = request.POST.get('is_superuser') == 'on'
+        target.save()
+        messages.success(request,f'User {target.username} updated.')
+        return redirect('user_detail', user_id=user_id)
+    return render(request,'accounts/user_edit.html',{'target':target})
+
+
+def user_activity_redirect(request, user_id):
+    """Redirect to helpdesk user_activity view."""
+    return redirect(f'/dashboard/users/{user_id}/activity/')

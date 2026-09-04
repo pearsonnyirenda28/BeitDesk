@@ -363,6 +363,30 @@
         <a class="nav-item {% if request.resolver_match.url_name == 'glossary' %}active{% endif %}" href="{% url 'glossary' %}">
             <span class="nav-icon-box icon-teal"><i class="fas fa-book-open"></i></span>Glossary
         </a>
+        <a class="nav-item {% if request.resolver_match.url_name == 'export_tickets_csv' %}active{% endif %}" href="{% url 'export_tickets_csv' %}">
+            <span class="nav-icon-box icon-green"><i class="fas fa-file-csv"></i></span>Export CSV
+        </a>
+    </div>
+
+    <!-- Knowledge Base -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-label">Knowledge &amp; Assets</div>
+        <a class="nav-item {% if 'kb' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'kb_list' %}">
+            <span class="nav-icon-box icon-blue"><i class="fas fa-book-bookmark"></i></span>Knowledge Base
+        </a>
+        {% if request.user.is_staff %}
+        <a class="nav-item {% if 'kb_create' == request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'kb_create' %}">
+            <span class="nav-icon-box icon-green"><i class="fas fa-plus"></i></span>New KB Article
+        </a>
+        <a class="nav-item {% if 'asset' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'asset_list' %}">
+            <span class="nav-icon-box icon-orange"><i class="fas fa-computer"></i></span>Asset Registry
+        </a>
+        {% endif %}
+    </div>
+
+    <!-- System -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-label">System</div>
         <a class="nav-item {% if request.resolver_match.url_name == 'database_switcher' %}active{% endif %}" href="{% url 'database_switcher' %}">
             <span class="nav-icon-box icon-yellow"><i class="fas fa-database"></i></span>Database / Year
             {% if request.session.active_db_year %}
@@ -370,15 +394,38 @@
             {% endif %}
         </a>
         {% if request.user.is_staff %}
+        <a class="nav-item {% if request.resolver_match.url_name == 'db_backup' %}active{% endif %}" href="{% url 'db_backup' %}">
+            <span class="nav-icon-box icon-teal"><i class="fas fa-server"></i></span>DB Backup
+        </a>
         <a class="nav-item {% if request.resolver_match.url_name == 'user_list' or request.resolver_match.url_name == 'user_detail' %}active{% endif %}" href="{% url 'user_list' %}">
             <span class="nav-icon-box icon-blue"><i class="fas fa-users-gear"></i></span>Manage Users
         </a>
         {% endif %}
         {% if request.user.is_superuser %}
+        <a class="nav-item {% if request.resolver_match.url_name == 'terms_admin' %}active{% endif %}" href="{% url 'terms_admin' %}">
+            <span class="nav-icon-box icon-purple"><i class="fas fa-file-contract"></i></span>Terms &amp; Conditions
+        </a>
         <a class="nav-item" href="/admin/" target="_blank">
             <span class="nav-icon-box icon-yellow"><i class="fas fa-lock"></i></span>Admin Panel
         </a>
         {% endif %}
+    </div>
+
+    <!-- Security -->
+    <div class="sidebar-section">
+        <div class="sidebar-section-label">Security</div>
+        <a class="nav-item {% if request.resolver_match.url_name == 'mfa_settings' %}active{% endif %}" href="{% url 'mfa_settings' %}">
+            <span class="nav-icon-box icon-red"><i class="fas fa-shield-halved"></i></span>
+            MFA Settings
+            {% if request.user.profile.mfa_enabled %}
+            <span class="nav-badge badge-success-pill" style="font-size:9px;">ON</span>
+            {% else %}
+            <span class="nav-badge" style="background:rgba(218,54,51,.2);color:var(--danger-text);font-size:9px;padding:1px 6px;border-radius:8px;">OFF</span>
+            {% endif %}
+        </a>
+        <a class="nav-item" href="{% url 'terms_view' %}" target="_blank">
+            <span class="nav-icon-box icon-teal"><i class="fas fa-file-contract"></i></span>Terms &amp; Conditions
+        </a>
     </div>
 
     <!-- User footer -->
