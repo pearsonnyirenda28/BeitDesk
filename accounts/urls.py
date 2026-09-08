@@ -11,7 +11,7 @@ urlpatterns = [
     path('mfa/verify/',        views.mfa_verify,     name='mfa_verify'),
     path('mfa/enroll/',        views.face_enroll,    name='face_enroll'),
     path('mfa/settings/',      views.mfa_settings,   name='mfa_settings'),
-    path('mfa/api/verify/',    views.api_face_verify,name='api_face_verify'),
+    path('mfa/qr/',            views.qr_image,       name='qr_image'),
 
     # Terms & Conditions
     path('terms/',             views.terms_view,     name='terms_view'),

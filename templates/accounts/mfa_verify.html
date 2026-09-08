@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BeitDesk — Identity Verification</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
     <style>
         :root{--bg:#0d1117;--card:#1c2128;--border:#30363d;--accent:#1a6b30;
               --accent-h:#2d8a45;--gold:#c9a227;--text:#e6edf3;--muted:#8b949e;
@@ -217,7 +217,7 @@
 </div>
 
 <!-- face-api.js from CDN -->
-<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script src="/static/faceapi/face-api.min.js"></script>
 <script>
 // ── Tab switching ──────────────────────────────────────────────────────────────
 function switchTab(id, btn) {
@@ -230,7 +230,7 @@ function switchTab(id, btn) {
 }
 
 // ── Face Recognition ──────────────────────────────────────────────────────────
-const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+const MODEL_URL = '/static/faceapi/weights';
 let modelsLoaded = false;
 let stream       = null;
 let scanInterval = null;

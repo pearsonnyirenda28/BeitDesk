@@ -41,28 +41,65 @@ def login_view(request):
         form = AuthenticationForm(request, data=request.POST)
         if form.is_valid():
             user = form.get_user()
-            login(request, user)
-            request.session.set_expiry(
-                60 * 60 * 24 * 30 if request.POST.get('remember_me') else 0
-            )
-            # DB year selection
+
+            # ── DB year selection (store in session before login) ──────────────
             selected_year_id = request.POST.get('db_year','').strip()
             if selected_year_id:
                 try:
                     yr = DatabaseYear.objects.get(pk=selected_year_id, is_active=True)
-                    request.session['active_db_year'] = yr.year
-                    request.session['active_db_name'] = yr.db_name
-                    try:
-                        p = user.profile; p.preferred_db_year=yr.year
-                        p.save(update_fields=['preferred_db_year'])
-                    except Exception: pass
+                    request.session['pending_db_year'] = yr.year
+                    request.session['pending_db_name'] = yr.db_name
                 except DatabaseYear.DoesNotExist: pass
+
+            # ── MFA check — intercept BEFORE login() ─────────────────────────
+            try:
+                profile = user.profile
+                if profile.mfa_enabled and (profile.face_mfa_enabled or profile.totp_enabled):
+                    # Store user ID and next URL in session, do NOT log in yet
+                    request.session['mfa_user_id'] = user.pk
+                    request.session['mfa_next'] = request.POST.get('remember_me') and '/dashboard/' or request.GET.get('next', '/dashboard/')
+                    request.session['mfa_remember_me'] = bool(request.POST.get('remember_me'))
+                    return redirect('mfa_verify')
+            except Exception:
+                pass  # No profile yet — proceed with normal login
+
+            # ── Complete login (no MFA or MFA not configured) ─────────────────
+            login(request, user)
+            request.session.set_expiry(
+                60 * 60 * 24 * 30 if request.POST.get('remember_me') else 0
+            )
+
+            # Apply pending DB year
+            if request.session.pop('pending_db_year', None):
+                request.session['active_db_year'] = request.session.pop('pending_db_year', None) or yr.year
+                request.session['active_db_name'] = request.session.pop('pending_db_name', '')
+                try:
+                    p = user.profile; p.preferred_db_year = request.session.get('active_db_year')
+                    p.save(update_fields=['preferred_db_year'])
+                except Exception: pass
             else:
-                request.session.pop('active_db_year', None)
-                request.session.pop('active_db_name', None)
+                if selected_year_id:
+                    try:
+                        yr = DatabaseYear.objects.get(pk=selected_year_id, is_active=True)
+                        request.session['active_db_year'] = yr.year
+                        request.session['active_db_name'] = yr.db_name
+                    except Exception: pass
+                else:
+                    request.session.pop('active_db_year', None)
+                    request.session.pop('active_db_name', None)
+
             # Restore theme
             try: request.session['user_theme'] = user.profile.theme
             except Exception: request.session['user_theme'] = 'dark'
+
+            # T&C check
+            try:
+                from accounts.models import TermsVersion
+                tc = TermsVersion.objects.filter(is_current=True).first()
+                if tc and (not user.profile.terms_accepted or user.profile.terms_version != tc.version):
+                    return redirect('terms_accept')
+            except Exception: pass
+
             return redirect(request.GET.get('next', '/dashboard/'))
         else:
             messages.error(request, 'Invalid username or password.')
@@ -417,7 +454,7 @@ def mfa_verify(request):
                     profile.save(update_fields=['face_fail_count','face_locked_until'])
                     log_mfa(user,'FACE','PASS',request,confidence=round(confidence,3))
                     _complete_login(request, user)
-                    return redirect(request.session.pop('mfa_next','/dashboard/'))
+                    return _post_mfa_redirect(request, user)
                 else:
                     # FAIL
                     profile.face_fail_count += 1
@@ -444,7 +481,7 @@ def mfa_verify(request):
             if totp.verify(code, valid_window=1):
                 log_mfa(user,'TOTP','PASS',request)
                 _complete_login(request, user)
-                return redirect(request.session.pop('mfa_next','/dashboard/'))
+                return _post_mfa_redirect(request, user)
             else:
                 error = 'Invalid authenticator code. Check time sync and try again.'
                 log_mfa(user,'TOTP','FAIL',request)
@@ -462,7 +499,7 @@ def mfa_verify(request):
                     log_mfa(user,'BACKUP','PASS',request,
                             note=f'{len(codes)} backup codes remaining')
                     _complete_login(request, user)
-                    return redirect(request.session.pop('mfa_next','/dashboard/'))
+                    return _post_mfa_redirect(request, user)
                 else:
                     error = 'Invalid backup code.'
                     log_mfa(user,'BACKUP','FAIL',request)
@@ -478,16 +515,53 @@ def mfa_verify(request):
     })
 
 
+def _post_mfa_redirect(request, user):
+    """After successful MFA, check T&C then redirect to intended destination."""
+    next_url = request.session.pop('mfa_next', '/dashboard/')
+    try:
+        from accounts.models import TermsVersion
+        tc = TermsVersion.objects.filter(is_current=True).first()
+        if tc and (not user.profile.terms_accepted or user.profile.terms_version != tc.version):
+            return redirect('terms_accept')
+    except Exception:
+        pass
+    return redirect(next_url)
+
+
 def _complete_login(request, user):
-    """Finalize login after successful MFA — clear temp session keys."""
-    from django.contrib.auth import login
+    """Finalize login after successful MFA — apply session settings and T&C check."""
+    from django.contrib.auth import login as auth_login
     user.backend = 'django.contrib.auth.backends.ModelBackend'
-    login(request, user)
-    request.session.pop('mfa_user_id', None)
+    auth_login(request, user)
+
+    # Apply remember me from pre-MFA session
+    if request.session.pop('mfa_remember_me', False):
+        request.session.set_expiry(60 * 60 * 24 * 30)
+
+    # Apply pending DB year selection from login form
+    pending_year = request.session.pop('pending_db_year', None)
+    pending_name = request.session.pop('pending_db_name', None)
+    if pending_year:
+        request.session['active_db_year'] = pending_year
+        request.session['active_db_name'] = pending_name or ''
+        try:
+            user.profile.preferred_db_year = pending_year
+            user.profile.save(update_fields=['preferred_db_year'])
+        except Exception:
+            pass
+    else:
+        request.session.pop('active_db_year', None)
+        request.session.pop('active_db_name', None)
+
+    # Restore theme
     try:
         request.session['user_theme'] = user.profile.theme
     except Exception:
-        pass
+        request.session['user_theme'] = 'dark'
+
+    # Clear MFA session keys
+    request.session.pop('mfa_user_id', None)
+    request.session.pop('mfa_remember_me', None)
 
 
 def face_enroll(request):
@@ -845,3 +919,28 @@ def user_edit(request, user_id):
 def user_activity_redirect(request, user_id):
     """Redirect to helpdesk user_activity view."""
     return redirect(f'/dashboard/users/{user_id}/activity/')
+
+
+def qr_image(request):
+    """Serve the TOTP QR code as a PNG image — no JS library needed."""
+    if not request.user.is_authenticated:
+        from django.http import HttpResponseForbidden
+        return HttpResponseForbidden()
+    import qrcode, io
+    from django.http import HttpResponse
+    import pyotp
+
+    profile = request.user.profile
+    if not profile.totp_secret:
+        profile.totp_secret = pyotp.random_base32()
+        profile.save(update_fields=['totp_secret'])
+
+    uri = pyotp.totp.TOTP(profile.totp_secret).provisioning_uri(
+        name=request.user.email or request.user.username,
+        issuer_name='BeitDesk — Beitbridge Municipality')
+
+    img = qrcode.make(uri, box_size=6, border=2)
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    buf.seek(0)
+    return HttpResponse(buf.read(), content_type='image/png')
