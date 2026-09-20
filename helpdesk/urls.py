@@ -39,6 +39,22 @@ urlpatterns = [
     path('glossary/',                             views.glossary,            name='glossary'),
     path('database/',                             views.database_switcher,   name='database_switcher'),
 
+    # Requester Portal
+    path('portal/',                               views.portal,              name='portal'),
+    path('portal/new/',                           views.portal_create,       name='portal_create'),
+    path('portal/ticket/<str:ticket_id>/',        views.portal_ticket,       name='portal_ticket'),
+
+    # Recurring Tickets
+    path('recurring/',                            views.recurring_list,      name='recurring_list'),
+    path('recurring/create/',                     views.recurring_create,    name='recurring_create'),
+    path('recurring/<int:pk>/toggle/',            views.recurring_toggle,    name='recurring_toggle'),
+    path('recurring/<int:pk>/delete/',            views.recurring_delete,    name='recurring_delete'),
+
+    # Ticket Templates
+    path('templates/',                            views.template_list,       name='template_list'),
+    path('templates/create/',                     views.template_create,     name='template_create'),
+    path('templates/<int:pk>/delete/',            views.template_delete,     name='template_delete'),
+
     # API
     path('api/stats/',                            views.api_stats,           name='api_stats'),
     path('api/suggest/',                          views.api_suggest,         name='api_suggest'),
@@ -46,5 +62,7 @@ urlpatterns = [
     path('api/notifications/',                    views.api_notifications,   name='api_notifications'),
     path('api/push/subscribe/',                   views.api_push_subscribe,  name='api_push_subscribe'),
     path('api/theme/',                            views.api_theme,           name='api_theme'),
+    path('api/templates/',                        views.api_templates,       name='api_templates'),
+    path('api/templates/<int:pk>/use/',           views.api_template_use,    name='api_template_use'),
     path('api/bulk/',                             views.api_bulk_action,     name='api_bulk_action'),
 ]

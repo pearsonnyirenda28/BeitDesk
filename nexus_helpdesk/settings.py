@@ -68,6 +68,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # WhiteNoise — serves static files directly (works with werkzeug HTTPS server)
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     # Year DB router — must come after session so it can read active year
     'helpdesk.db_router.YearDatabaseMiddleware',
@@ -141,6 +143,14 @@ STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# ── WhiteNoise — static file serving over HTTP and HTTPS ─────────────────────
+# Serves static files directly from Django without needing a web server.
+# Works with werkzeug HTTPS server, standard runserver, and production.
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+WHITENOISE_USE_FINDERS = True        # Find files in STATICFILES_DIRS at runtime
+WHITENOISE_AUTOREFRESH = True        # Reload changed files without restart (dev)
+WHITENOISE_MAX_AGE = 31536000        # Cache static files 1 year in browser
+
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
@@ -161,3 +171,15 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 # VoIP Settings
 VOIP_DEFAULT_EXTENSION_LENGTH = 4
 VOIP_CALL_TIMEOUT_MINUTES = 60  # Auto-close calls after 60 min
+
+# ── Web Push (VAPID) ──────────────────────────────────────────────────────────
+import os as _os
+from dotenv import load_dotenv as _load
+_load(BASE_DIR / '.env')
+
+VAPID_PUBLIC_KEY  = _os.environ.get('VAPID_PUBLIC_KEY', '')
+VAPID_PRIVATE_KEY = _os.environ.get('VAPID_PRIVATE_KEY', '')
+VAPID_EMAIL       = _os.environ.get('VAPID_EMAIL', 'admin@beitbridge.gov.zw')
+
+# Expose public key to templates
+PUSH_PUBLIC_KEY = VAPID_PUBLIC_KEY

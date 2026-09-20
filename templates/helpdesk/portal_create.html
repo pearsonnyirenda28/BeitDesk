@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New IT Request — BeitDesk</title>
+    <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
+    <style>
+        :root{--bg:#0a0f1a;--card:#111827;--border:#1e2d45;--accent:#16a34a;
+              --accent-h:#22c55e;--gold:#f59e0b;--text:#f1f5f9;--muted:#94a3b8;
+              --dim:#64748b;--danger:#ef4444;--success:#22c55e;--warning:#f59e0b;
+              color-scheme:dark;}
+        *{box-sizing:border-box;margin:0;padding:0;}
+        body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);
+             color:var(--text);min-height:100vh;}
+        .nav{background:rgba(17,24,39,.95);border-bottom:1px solid var(--border);
+             padding:0 24px;display:flex;align-items:center;height:60px;gap:12px;}
+        .nav img{width:32px;height:32px;border-radius:7px;}
+        .nav h1{font-size:16px;font-weight:700;flex:1;}
+        .back-link{color:var(--muted);text-decoration:none;font-size:13px;
+                   display:flex;align-items:center;gap:6px;}
+        .main{max-width:640px;margin:0 auto;padding:28px 20px;}
+        .card{background:var(--card);border:1px solid var(--border);
+              border-radius:12px;padding:24px;margin-bottom:16px;}
+        .card-title{font-size:15px;font-weight:700;margin-bottom:18px;
+                    display:flex;align-items:center;gap:8px;}
+        label{display:block;font-size:12px;font-weight:600;color:var(--muted);
+              text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px;}
+        input[type=text],textarea,select{width:100%;padding:10px 13px;
+            background:#1a2235;border:2px solid var(--border);
+            border-radius:8px;color:var(--text);font-size:14px;
+            font-family:inherit;color-scheme:dark;transition:border-color .15s;}
+        input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);
+            box-shadow:0 0 0 3px rgba(22,163,74,.15);}
+        input::placeholder,textarea::placeholder{color:var(--dim);font-size:13px;}
+        textarea{resize:vertical;min-height:110px;line-height:1.6;}
+        select option{background:#1a2235;color:var(--text);}
+        .form-group{margin-bottom:14px;}
+        .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+        .priority-opts{display:flex;gap:8px;flex-wrap:wrap;}
+        .p-opt{padding:8px 18px;border-radius:20px;border:2px solid var(--border);
+               font-size:13px;font-weight:600;cursor:pointer;background:none;
+               color:var(--muted);transition:all .15s;}
+        .p-opt.sel-low{border-color:var(--success);color:var(--success);background:rgba(34,197,94,.1);}
+        .p-opt.sel-medium{border-color:var(--warning);color:var(--warning);background:rgba(245,158,11,.1);}
+        .p-opt.sel-high{border-color:var(--danger);color:var(--danger);background:rgba(239,68,68,.1);}
+        .btn{padding:11px 22px;border-radius:8px;border:none;font-size:14px;font-weight:600;
+             cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+             text-decoration:none;transition:all .15s;}
+        .btn-primary{background:var(--accent);color:#fff;width:100%;}
+        .btn-primary:hover{background:var(--accent-h);box-shadow:0 4px 16px rgba(22,163,74,.4);}
+        .btn-secondary{background:rgba(255,255,255,.07);color:var(--text);
+                       border:1px solid var(--border);}
+        .alert-error{padding:12px 16px;border-radius:8px;margin-bottom:14px;font-size:13px;
+                     display:flex;gap:8px;background:rgba(239,68,68,.1);
+                     border:1px solid rgba(239,68,68,.3);color:#f87171;}
+        /* Template chips */
+        .tmpl-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;}
+        .tmpl-chip{padding:6px 14px;border-radius:20px;border:1px solid var(--border);
+                   font-size:12px;cursor:pointer;background:none;color:var(--muted);
+                   transition:all .15s;}
+        .tmpl-chip:hover,.tmpl-chip.active{border-color:var(--accent-h);color:var(--accent-h);
+                                           background:rgba(22,163,74,.08);}
+    </style>
+</head>
+<body>
+<nav class="nav">
+    <a href="{% url 'portal' %}" class="back-link">
+        <i class="fas fa-arrow-left"></i>
+    </a>
+    <img src="/static/img/beitbridge_logo.jpg" alt="">
+    <h1>New IT Request</h1>
+    <a href="{% url 'portal' %}" class="back-link">Cancel</a>
+</nav>
+<div class="main">
+    {% for msg in messages %}
+    <div class="alert-error"><i class="fas fa-circle-exclamation"></i> {{ msg }}</div>
+    {% endfor %}
+
+    {% if templates %}
+    <div class="card">
+        <div class="card-title"><i class="fas fa-bolt" style="color:var(--gold);"></i> Quick Start</div>
+        <div class="tmpl-chips">
+            {% for t in templates %}
+            <button type="button" class="tmpl-chip" id="chip-{{ t.pk }}"
+                    data-title="{{ t.title_template|escapejs }}"
+                    data-body="{{ t.description_template|escapejs }}"
+                    data-cat="{{ t.category_id|default:'' }}"
+                    data-pri="{{ t.priority }}"
+                    onclick="applyTemplate(this,'{{ t.pk }}')">
+                <i class="{{ t.icon }}" style="margin-right:4px;"></i>{{ t.name }}
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="template_id" id="tmplId">
+        <div class="card">
+            <div class="card-title"><i class="fas fa-ticket" style="color:var(--accent-h);"></i> Request Details</div>
+            <div class="form-group">
+                <label>Issue Summary *</label>
+                <input type="text" name="title" id="titleInput"
+                       placeholder="e.g. Printer in Finance Office not printing"
+                       value="{{ request.POST.title }}" required autofocus>
+            </div>
+            <div class="form-group">
+                <label>Description <span style="color:var(--dim);font-weight:400;">(optional — more detail = faster fix)</span></label>
+                <textarea name="description" id="descInput"
+                          placeholder="• When did it start?&#10;• Error message?&#10;• Which device/software?&#10;• Room/location?">{{ request.POST.description }}</textarea>
+            </div>
+            <div class="form-grid">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Category</label>
+                    <select name="category" id="catSelect">
+                        <option value="">— Not sure —</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat.pk }}"
+                            {% if request.POST.category == cat.pk|stringformat:"s" %}selected{% endif %}>
+                            {{ cat.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Your Department / Location</label>
+                    <input type="text" name="requester_section"
+                           placeholder="e.g. Revenue Dept, Room 4"
+                           value="{{ request.POST.requester_section }}">
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-title"><i class="fas fa-gauge" style="color:var(--accent-h);"></i> Urgency Level</div>
+            <div class="priority-opts">
+                <button type="button" class="p-opt" id="p-low" onclick="setPri('LOW')">
+                    🟢 Low — no urgency
+                </button>
+                <button type="button" class="p-opt sel-medium" id="p-medium" onclick="setPri('MEDIUM')">
+                    🟡 Medium — affects my work
+                </button>
+                <button type="button" class="p-opt" id="p-high" onclick="setPri('HIGH')">
+                    🔴 High — I cannot work
+                </button>
+            </div>
+            <input type="hidden" name="priority" id="priorityHidden" value="MEDIUM">
+        </div>
+        <button type="submit" class="btn btn-primary">
+            <i class="fas fa-paper-plane"></i> Submit Request
+        </button>
+    </form>
+</div>
+<script>
+function setPri(v){
+    ['LOW','MEDIUM','HIGH'].forEach(p=>{
+        var el=document.getElementById('p-'+p.toLowerCase());
+        if(el)el.className='p-opt'+(v===p?' sel-'+p.toLowerCase():'');
+    });
+    document.getElementById('priorityHidden').value=v;
+}
+function applyTemplate(btn,id){
+    document.querySelectorAll('.tmpl-chip').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tmplId').value=id;
+    var t=document.getElementById('titleInput');
+    var d=document.getElementById('descInput');
+    var c=document.getElementById('catSelect');
+    if(t)t.value=btn.dataset.title||'';
+    if(d)d.value=btn.dataset.body||'';
+    if(c&&btn.dataset.cat)c.value=btn.dataset.cat;
+    setPri((btn.dataset.pri||'MEDIUM').toUpperCase());
+    if(t)t.focus();
+}
+var urlP=new URLSearchParams(location.search);
+var tid=urlP.get('template');
+if(tid){var b=document.getElementById('chip-'+tid);if(b)setTimeout(()=>applyTemplate(b,tid),50);}
+</script>
+</body>
+</html>

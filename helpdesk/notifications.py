@@ -1,92 +1,170 @@
+"""
+BeitDesk Notification Service
+Handles email + true Web Push (VAPID) notifications.
+Falls back gracefully to in-app polling if VAPID keys not configured.
+"""
 import json
 import logging
 from django.conf import settings
-from django.core.mail import send_mail
-from django.utils import timezone
-from django.contrib.auth.models import User
 
-logger = logging.getLogger('beitdesk.notifications')
+logger = logging.getLogger(__name__)
 
-def _get_profile(user):
-    try: return user.profile
-    except Exception:
-        from accounts.models import UserProfile
-        p,_ = UserProfile.objects.get_or_create(user=user); return p
 
-def send_email_notification(to_user, subject, message_text):
-    if not to_user.email: return False
+def send_push(user, title, body, url='/dashboard/', tag='beitdesk'):
+    """
+    Send a true Web Push notification to a user's subscribed browser.
+    Uses pywebpush with VAPID authentication.
+    Falls back silently if not configured.
+    """
     try:
-        send_mail(f'[BeitDesk] {subject}', message_text,
-                  getattr(settings,'DEFAULT_FROM_EMAIL','beitdesk@beitbridge.gov.zw'),
-                  [to_user.email], fail_silently=True)
+        profile = user.profile
+        if not profile.push_enabled or not profile.push_subscription:
+            return False
+
+        subscription = json.loads(profile.push_subscription)
+        if not subscription.get('endpoint'):
+            return False
+
+        if not settings.VAPID_PUBLIC_KEY or not settings.VAPID_PRIVATE_KEY:
+            logger.debug('VAPID keys not configured — skipping push for %s', user.username)
+            return False
+
+        from pywebpush import webpush, WebPushException
+        import base64
+
+        # Decode private key from base64 PEM
+        private_key_pem = base64.urlsafe_b64decode(
+            settings.VAPID_PRIVATE_KEY + '==').decode()
+
+        payload = json.dumps({
+            'title': title,
+            'body':  body,
+            'url':   url,
+            'tag':   tag,
+            'icon':  '/static/pwa/icon-192.png',
+            'badge': '/static/pwa/icon-72.png',
+        })
+
+        webpush(
+            subscription_info=subscription,
+            data=payload,
+            vapid_private_key=private_key_pem,
+            vapid_claims={
+                'sub': f'mailto:{settings.VAPID_EMAIL}',
+                'aud': subscription['endpoint'].split('/')[2],
+            },
+        )
         return True
+
     except Exception as e:
-        logger.warning(f'Email failed: {e}'); return False
-
-def notify_ticket_assigned(ticket, assigned_to_user, assigned_by_user):
-    profile = _get_profile(assigned_to_user)
-    if not profile.notify_assigned: return
-    send_email_notification(assigned_to_user,
-        f'Ticket {ticket.ticket_id} assigned to you',
-        f'Ticket {ticket.ticket_id} assigned by {assigned_by_user.username}.\n'
-        f'Title: {ticket.title}\nPriority: {ticket.priority}')
-    send_push_notification(assigned_to_user,
-        title=f'Ticket Assigned — {ticket.ticket_id}',
-        body=f'{ticket.title} · {ticket.priority}',
-        url=f'/dashboard/tickets/{ticket.ticket_id}/',
-        tag=f'assign-{ticket.ticket_id}')
-
-def notify_status_change(ticket, old_status, new_status, changed_by_user):
-    labels = {'OPEN':'Open','IN_PROGRESS':'In Progress','PENDING':'Pending',
-               'RESOLVED':'Resolved','CLOSED':'Closed','REOPENED':'Reopened'}
-    new_label = labels.get(new_status, new_status)
-    if ticket.assigned_to and ticket.assigned_to != changed_by_user:
-        profile = _get_profile(ticket.assigned_to)
-        if profile.notify_status_change:
-            send_email_notification(ticket.assigned_to,
-                f'Ticket {ticket.ticket_id} → {new_label}',
-                f'Ticket {ticket.ticket_id} status changed to {new_label}.\nTitle: {ticket.title}')
-            send_push_notification(ticket.assigned_to,
-                title=f'{ticket.ticket_id} → {new_label}',
-                body=ticket.title, url=f'/dashboard/tickets/{ticket.ticket_id}/',
-                tag=f'status-{ticket.ticket_id}')
-
-def notify_sla_escalation(ticket, level):
-    labels = {1:'⚠️ SLA Warning',2:'🔴 SLA Breached',3:'🚨 Critical Overdue'}
-    label = labels.get(level,'SLA Alert')
-    hours = int((timezone.now()-ticket.due_date).total_seconds()/3600) if ticket.due_date else 0
-    for admin in User.objects.filter(is_superuser=True, is_active=True):
-        send_email_notification(admin, f'{label} — {ticket.ticket_id}',
-            f'{label}\nTicket {ticket.ticket_id} is {hours}h overdue.\nTitle: {ticket.title}')
-        send_push_notification(admin, title=f'{label} — {ticket.ticket_id}',
-            body=f'{ticket.title} · {hours}h overdue',
-            url=f'/dashboard/tickets/{ticket.ticket_id}/', tag=f'sla-{ticket.ticket_id}')
-
-def send_push_notification(user, title, body, url='/', icon='/static/pwa/icon-192.png',
-                            badge='/static/pwa/icon-72.png', tag='beitdesk'):
-    profile = _get_profile(user)
-    if not profile.push_enabled or not profile.push_subscription: return False
-    payload = json.dumps({'title':title,'body':body,'url':url,'icon':icon,
-                          'badge':badge,'tag':tag,
-                          'timestamp':int(timezone.now().timestamp()*1000)})
-    try:
-        from pywebpush import webpush
-        subscription_info = json.loads(profile.push_subscription)
-        vapid_key = getattr(settings,'VAPID_PRIVATE_KEY',None)
-        vapid_claims = getattr(settings,'VAPID_CLAIMS',None)
-        if vapid_key:
-            webpush(subscription_info=subscription_info, data=payload,
-                    vapid_private_key=vapid_key, vapid_claims=vapid_claims)
-            return True
-    except ImportError: pass
-    except Exception as e:
-        if '410' in str(e) or 'expired' in str(e).lower():
-            profile.push_subscription=''; profile.push_enabled=False
-            profile.save(update_fields=['push_subscription','push_enabled'])
+        logger.warning('Push notification failed for %s: %s', user.username, e)
         return False
-    # Fallback: store as pending for polling
+
+
+def notify_ticket_assigned(ticket):
+    """Notify assignee when a ticket is assigned to them."""
+    if not ticket.assigned_to:
+        return
+    user = ticket.assigned_to
+    try:
+        if not user.profile.notify_assigned:
+            return
+    except Exception:
+        return
+
+    title = f'Ticket Assigned — {ticket.ticket_id}'
+    body  = f'{ticket.title}'
+    url   = f'/dashboard/tickets/{ticket.ticket_id}/'
+
+    # Try push first
+    pushed = send_push(user, title, body, url, tag=f'ticket-{ticket.ticket_id}')
+
+    # In-app notification always
     try:
         from helpdesk.models import PendingNotification
-        PendingNotification.objects.create(user=user, payload=payload)
-    except Exception: pass
-    return False
+        import json as _json
+        PendingNotification.objects.create(
+            user=user,
+            payload=_json.dumps({
+                'title': title, 'body': body,
+                'url': url, 'tag': f'ticket-{ticket.ticket_id}',
+                'icon': '/static/pwa/icon-192.png',
+            }))
+    except Exception:
+        pass
+
+    # Email fallback
+    if not pushed:
+        try:
+            from django.core.mail import send_mail
+            send_mail(
+                subject=f'[BeitDesk] {title}',
+                message=f'You have been assigned ticket {ticket.ticket_id}:\n\n'
+                        f'{ticket.title}\n\nView: http://localhost:8000{url}',
+                from_email='noreply@beitbridge.gov.zw',
+                recipient_list=[user.email] if user.email else [],
+                fail_silently=True,
+            )
+        except Exception:
+            pass
+
+
+def notify_ticket_status(ticket, old_status, changed_by):
+    """Notify requester when their ticket status changes."""
+    if not ticket.requester:
+        return
+    user = ticket.requester
+    if user == changed_by:
+        return  # Don't notify about your own changes
+
+    try:
+        if not user.profile.notify_status:
+            return
+    except Exception:
+        return
+
+    status_labels = {
+        'open': 'Opened', 'in_progress': 'In Progress',
+        'resolved': 'Resolved', 'closed': 'Closed',
+    }
+    new_label = status_labels.get(ticket.status, ticket.status.replace('_',' ').title())
+    title = f'Request {ticket.ticket_id} — {new_label}'
+    body  = ticket.title
+    url   = f'/dashboard/portal/ticket/{ticket.ticket_id}/' if not user.is_staff \
+            else f'/dashboard/tickets/{ticket.ticket_id}/'
+
+    send_push(user, title, body, url, tag=f'status-{ticket.ticket_id}')
+
+    try:
+        from helpdesk.models import PendingNotification
+        import json as _json
+        PendingNotification.objects.create(
+            user=user,
+            payload=_json.dumps({
+                'title': title, 'body': body,
+                'url': url, 'tag': f'status-{ticket.ticket_id}',
+                'icon': '/static/pwa/icon-192.png',
+            }))
+    except Exception:
+        pass
+
+
+def notify_new_comment(ticket, comment):
+    """Notify relevant users when a comment is added."""
+    notified = set()
+
+    # Notify assignee if commenter is not the assignee
+    if ticket.assigned_to and comment.author != ticket.assigned_to:
+        notified.add(ticket.assigned_to.pk)
+        title = f'New comment on {ticket.ticket_id}'
+        body  = f'{comment.author.get_full_name() or comment.author.username}: {comment.body[:80]}'
+        url   = f'/dashboard/tickets/{ticket.ticket_id}/'
+        send_push(ticket.assigned_to, title, body, url, tag=f'comment-{ticket.ticket_id}')
+
+    # Notify requester if commenter is IT staff (update from IT team)
+    if ticket.requester and ticket.requester.pk not in notified:
+        if comment.author.is_staff and not ticket.requester.is_staff:
+            title = f'IT Team replied to {ticket.ticket_id}'
+            body  = comment.body[:80]
+            url   = f'/dashboard/portal/ticket/{ticket.ticket_id}/'
+            send_push(ticket.requester, title, body, url, tag=f'reply-{ticket.ticket_id}')

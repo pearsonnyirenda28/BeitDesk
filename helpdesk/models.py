@@ -63,11 +63,13 @@ class Ticket(models.Model):
     SOURCE_VOIP = 'VOIP'
 
     SOURCE_CHOICES = [
-        (SOURCE_EMAIL, 'Email'),
-        (SOURCE_PHONE, 'Phone'),
+        (SOURCE_EMAIL,   'Email'),
+        (SOURCE_PHONE,   'Phone'),
         (SOURCE_WALK_IN, 'Walk-In'),
-        (SOURCE_WEB, 'Web Portal'),
-        (SOURCE_VOIP, 'VoIP Call'),
+        (SOURCE_WEB,     'Web Portal'),
+        (SOURCE_VOIP,    'VoIP Call'),
+        ('PORTAL',       'Requester Portal'),
+        ('RECURRING',    'Recurring Schedule'),
     ]
 
     ticket_id = models.CharField(max_length=20, unique=True, editable=False)

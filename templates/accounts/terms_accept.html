@@ -124,29 +124,31 @@
 </div>
 
 <script>
-// Track scroll to enable accept button gradually
+// T&C scroll progress bar (visual only — checkbox is always enabled)
 const box  = document.getElementById('termsBox');
 const fill = document.getElementById('scrollFill');
 const btn  = document.getElementById('acceptBtn');
 const chk  = document.getElementById('acceptCheck');
 
+// Checkbox is always enabled — user just needs to tick it
+// The accept button stays disabled until checkbox is ticked (via onchange)
+if (chk) {
+    chk.disabled = false;
+    chk.style.cursor = 'pointer';
+}
+
 if (box) {
+    // Update scroll progress bar as user reads
     box.addEventListener('scroll', () => {
-        const pct = (box.scrollTop / (box.scrollHeight - box.clientHeight)) * 100;
+        const scrollable = box.scrollHeight - box.clientHeight;
+        const pct = scrollable > 0 ? (box.scrollTop / scrollable) * 100 : 100;
         if (fill) fill.style.width = Math.min(100, pct) + '%';
-        // Enable checkbox after reading 80%
-        if (pct >= 80 && chk) chk.disabled = false;
     });
-    // Trigger once to set initial state
+    // Set initial progress
     setTimeout(() => {
-        if (box.scrollHeight <= box.clientHeight) {
-            // Content fits without scrolling — enable immediately
-            if (chk) chk.disabled = false;
-            if (fill) fill.style.width = '100%';
-        } else {
-            if (chk) chk.disabled = true;
-        }
-    }, 300);
+        const scrollable = box.scrollHeight - box.clientHeight;
+        if (scrollable <= 0 && fill) fill.style.width = '100%';
+    }, 100);
 }
 </script>
 </body>

@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block page_title %}Ticket Templates{% endblock %}
+{% block breadcrumb %}Templates / {{ page_title }}{% endblock %}
+
+{% block content %}
+<div style="max-width:680px;">
+    <div class="flex-between mb-6">
+        <h1 style="font-size:20px;">{{ page_title }}</h1>
+        <a href="{% url 'template_list' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-arrow-left"></i> Cancel
+        </a>
+    </div>
+    <form method="post">
+        {% csrf_token %}
+        <div class="card mb-4">
+            <div class="card-header">
+                <div class="header-icon" style="background:rgba(26,107,48,.2);color:var(--accent-hover);">
+                    <i class="fas fa-copy"></i>
+                </div>
+                <h6>Template Details</h6>
+            </div>
+            <div class="card-body">
+                <div class="grid grid-2 gap-3">
+                    <div class="form-group">
+                        <label class="form-label">Template Name *</label>
+                        <input type="text" name="name" class="form-control"
+                               placeholder="e.g. Printer Issue, Password Reset"
+                               value="{{ template.name|default:'' }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Icon (Font Awesome class)</label>
+                        <select name="icon" class="form-select" id="iconSelect"
+                                onchange="updateIconPreview()">
+                            {% for val,label in icon_choices %}
+                            <option value="{{ val }}"
+                                {% if template.icon == val %}selected{% endif %}>
+                                {{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Short Description</label>
+                    <input type="text" name="description" class="form-control"
+                           placeholder="One line explaining when to use this template"
+                           value="{{ template.description|default:'' }}">
+                </div>
+                <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <input type="checkbox" name="is_active"
+                               {% if not template or template.is_active %}checked{% endif %}
+                               style="accent-color:var(--accent);">
+                        <span style="font-size:13px;">Active (visible on New Ticket form)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <div class="header-icon" style="background:rgba(88,166,255,.15);color:var(--info-text);">
+                    <i class="fas fa-ticket"></i>
+                </div>
+                <h6>Pre-fill Content</h6>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label class="form-label">Ticket Title *</label>
+                    <input type="text" name="title_template" class="form-control"
+                           placeholder="e.g. Printer not working — [describe issue]"
+                           value="{{ template.title_template|default:'' }}" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea name="description_template" class="form-control" rows="5"
+                              placeholder="Pre-fill helpful context, e.g.:&#10;Please describe:&#10;- Which printer (room/name)&#10;- Error message shown&#10;- When the issue started">{{ template.description_template|default:'' }}</textarea>
+                </div>
+                <div class="grid grid-2 gap-3">
+                    <div class="form-group">
+                        <label class="form-label">Default Category</label>
+                        <select name="category" class="form-select">
+                            <option value="">No Category</option>
+                            {% for cat in categories %}
+                            <option value="{{ cat.pk }}"
+                                {% if template.category_id == cat.pk %}selected{% endif %}>
+                                {{ cat.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Default Priority</label>
+                        <select name="priority" class="form-select">
+                            {% for val,label in priority_choices %}
+                            <option value="{{ val }}"
+                                {% if template.priority == val %}selected
+                                {% elif not template and val == 'medium' %}selected{% endif %}>
+                                {{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Preview -->
+        <div class="card mb-4" style="border:1px solid rgba(26,107,48,.3);">
+            <div class="card-header">
+                <div class="header-icon" style="background:rgba(201,162,39,.2);color:var(--gold);">
+                    <i class="fas fa-eye"></i>
+                </div>
+                <h6>Preview — how it appears on New Ticket form</h6>
+            </div>
+            <div class="card-body">
+                <div style="display:inline-flex;align-items:center;gap:10px;padding:10px 16px;
+                            background:var(--bg-tertiary);border:1px solid var(--border);
+                            border-radius:8px;cursor:pointer;">
+                    <i id="iconPreview" class="fas fa-ticket" style="font-size:20px;color:var(--accent-hover);"></i>
+                    <div>
+                        <div style="font-size:13px;font-weight:600;" id="namePreview">Template Name</div>
+                        <div style="font-size:11px;color:var(--text-muted);" id="descPreview">Description</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex;gap:10px;">
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-save"></i> Save Template
+            </button>
+            <a href="{% url 'template_list' %}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+<script>
+function updateIconPreview() {
+    var sel = document.getElementById('iconSelect');
+    var prev = document.getElementById('iconPreview');
+    if (sel && prev) {
+        prev.className = sel.value;
+        prev.style.fontSize = '20px';
+        prev.style.color = 'var(--accent-hover)';
+    }
+}
+// Live preview of name/desc
+document.querySelector('[name=name]').addEventListener('input', function() {
+    var el = document.getElementById('namePreview');
+    if (el) el.textContent = this.value || 'Template Name';
+});
+document.querySelector('[name=description]').addEventListener('input', function() {
+    var el = document.getElementById('descPreview');
+    if (el) el.textContent = this.value || 'Description';
+});
+updateIconPreview();
+</script>
+{% endblock %}

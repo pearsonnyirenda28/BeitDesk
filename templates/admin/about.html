@@ -1,153 +1,150 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <style>
-.about-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:20px;}
-.about-card{background:#1c2128;border:1px solid #30363d;border-radius:10px;padding:18px;}
-.about-card h3{font-size:13px;font-weight:700;color:#c9a227;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;}
-.about-card ul{list-style:none;padding:0;margin:0;}
-.about-card ul li{font-size:12px;color:#8b949e;padding:4px 0;border-bottom:1px solid #21262d;display:flex;justify-content:space-between;}
-.about-card ul li:last-child{border-bottom:none;}
-.about-card ul li span{color:#e6edf3;font-weight:500;}
-.badge-active{background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3);padding:1px 8px;border-radius:8px;font-size:10px;}
-.badge-disabled{background:rgba(218,54,51,.15);color:#f85149;border:1px solid rgba(218,54,51,.3);padding:1px 8px;border-radius:8px;font-size:10px;}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;margin-top:20px;}
+.c{background:#1c2128;border:1px solid #30363d;border-radius:10px;padding:18px;}
+.c h3{font-size:11px;font-weight:700;color:#c9a227;text-transform:uppercase;
+       letter-spacing:.6px;margin-bottom:12px;display:flex;align-items:center;gap:6px;}
+.c ul{list-style:none;padding:0;margin:0;}
+.c li{font-size:12px;color:#8b949e;padding:5px 0;border-bottom:1px solid #21262d;
+       display:flex;justify-content:space-between;align-items:center;}
+.c li:last-child{border-bottom:none;}
+.c li span{color:#e6edf3;font-weight:500;}
+.ok{background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3);
+    padding:1px 8px;border-radius:10px;font-size:10px;font-weight:700;}
+.na{background:rgba(110,118,129,.15);color:#8b949e;border:1px solid #30363d;
+    padding:1px 8px;border-radius:10px;font-size:10px;}
 </style>
 
-<h1 style="font-size:20px;font-weight:700;margin-bottom:4px;color:#e6edf3;">
-    BeitDesk — System Information
-</h1>
-<p style="color:#8b949e;font-size:13px;margin-bottom:0;">
-    Municipality of Beitbridge IT Help Desk &amp; Asset Management System
-</p>
-
-<div class="about-grid">
-    <div class="about-card">
-        <h3>🏛 System Identity</h3>
-        <ul>
-            <li>System Name <span>BeitDesk</span></li>
-            <li>Organisation <span>Municipality of Beitbridge</span></li>
-            <li>Country <span>Zimbabwe</span></li>
-            <li>Developer <span>Bl@de_zar | Pearson Nyirenda</span></li>
-            <li>Version <span>1.0.0</span></li>
-            <li>Motto <span>Ambition · Perseverance · Success</span></li>
-        </ul>
+<div style="display:flex;align-items:center;gap:14px;margin-bottom:4px;">
+    <img src="/static/img/beitbridge_logo.jpg" alt="" style="width:52px;height:52px;border-radius:10px;border:2px solid rgba(201,162,39,.4);">
+    <div>
+        <h1 style="font-size:22px;font-weight:800;color:#e6edf3;margin:0;">BeitDesk</h1>
+        <p style="color:#8b949e;font-size:13px;margin:2px 0 0;">IT Help Desk &amp; Asset Management System — Municipality of Beitbridge, Zimbabwe</p>
     </div>
+</div>
+<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+    <span style="background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3);padding:3px 12px;border-radius:20px;font-size:11px;font-weight:700;">v1.0 — Production Ready</span>
+    <span style="background:rgba(201,162,39,.12);color:#c9a227;border:1px solid rgba(201,162,39,.2);padding:3px 12px;border-radius:20px;font-size:11px;">Bl@de_zar | Pearson Nyirenda</span>
+    <span style="background:rgba(88,166,255,.12);color:#58a6ff;border:1px solid rgba(88,166,255,.2);padding:3px 12px;border-radius:20px;font-size:11px;">Ambition · Perseverance · Success</span>
+</div>
 
-    <div class="about-card">
+<div class="g">
+    <div class="c">
         <h3>⚙️ Technology Stack</h3>
         <ul>
             <li>Framework <span>Django 5.2.3</span></li>
-            <li>Language <span>Python 3.14</span></li>
+            <li>Language <span>Python 3.12+</span></li>
             <li>Database (Dev) <span>SQLite</span></li>
             <li>Database (Prod) <span>PostgreSQL 18</span></li>
+            <li>Static Files <span>WhiteNoise 6.7</span></li>
             <li>HTTPS Server <span>Werkzeug</span></li>
-            <li>UI <span>Custom CSS + Font Awesome 6.4</span></li>
+            <li>UI Icons <span>Font Awesome 6.4 (local)</span></li>
             <li>Charts <span>Chart.js 4.4</span></li>
-            <li>Face MFA <span>face-api.js 0.22.2</span></li>
+            <li>Face MFA <span>face-api.js 0.22.2 (local)</span></li>
+            <li>TOTP MFA <span>pyotp 2.9</span></li>
+            <li>Web Push <span>pywebpush + VAPID</span></li>
         </ul>
     </div>
 
-    <div class="about-card">
-        <h3>✅ Installed Features</h3>
+    <div class="c">
+        <h3>✅ Core Help Desk</h3>
         <ul>
-            <li>Ticket Management <span class="badge-active">Active</span></li>
-            <li>VoIP Call Tracking <span class="badge-active">Active</span></li>
-            <li>Knowledge Base <span class="badge-active">Active</span></li>
-            <li>IT Asset Registry <span class="badge-active">Active</span></li>
-            <li>DB Backup / Restore <span class="badge-active">Active</span></li>
-            <li>Face Recognition MFA <span class="badge-active">Active</span></li>
-            <li>TOTP Authenticator MFA <span class="badge-active">Active</span></li>
-            <li>Terms &amp; Conditions <span class="badge-active">Active</span></li>
-            <li>Push Notifications <span class="badge-active">Active</span></li>
-            <li>PWA (Installable App) <span class="badge-active">Active</span></li>
-            <li>Year Database Routing <span class="badge-active">Active</span></li>
-            <li>SLA Escalation <span class="badge-active">Active</span></li>
-            <li>Word Prediction <span class="badge-active">Active</span></li>
-            <li>Bulk Ticket Actions <span class="badge-active">Active</span></li>
-            <li>Dark / Light Theme <span class="badge-active">Active</span></li>
-            <li>CSV Export <span class="badge-active">Active</span></li>
+            <li>Ticket CRUD + Audit Trail <span class="ok">Active</span></li>
+            <li>SLA Escalation (check_sla) <span class="ok">Active</span></li>
+            <li>Bulk Ticket Actions <span class="ok">Active</span></li>
+            <li>Date Filters + Section Field <span class="ok">Active</span></li>
+            <li>Print (A4 bulk + single) <span class="ok">Active</span></li>
+            <li>Staff Performance Reports <span class="ok">Active</span></li>
+            <li>CSV Export (tickets + assets) <span class="ok">Active</span></li>
+            <li>Word Prediction / Autocomplete <span class="ok">Active</span></li>
+            <li>Ticket Templates (quick-fill) <span class="ok">Active</span></li>
+            <li>Recurring Tickets (scheduled) <span class="ok">Active</span></li>
         </ul>
     </div>
 
-    <div class="about-card">
+    <div class="c">
+        <h3>🔒 Security &amp; MFA</h3>
+        <ul>
+            <li>Face Recognition MFA <span class="ok">Active</span></li>
+            <li>TOTP (Google Authenticator) <span class="ok">Active</span></li>
+            <li>8 One-Time Backup Codes <span class="ok">Active</span></li>
+            <li>MFA Enable/Disable Toggle <span class="ok">Active</span></li>
+            <li>Face Lockout (5 fails/15min) <span class="ok">Active</span></li>
+            <li>MFA Audit Log <span class="ok">Active</span></li>
+            <li>Terms &amp; Conditions (versioned) <span class="ok">Active</span></li>
+            <li>T&C Acceptance Audit Trail <span class="ok">Active</span></li>
+            <li>CSRF Protection <span class="ok">Active</span></li>
+            <li>Full Activity Audit <span class="ok">Active</span></li>
+        </ul>
+    </div>
+
+    <div class="c">
+        <h3>🌐 Portal &amp; Notifications</h3>
+        <ul>
+            <li>IT Self-Service Portal <span class="ok">Active</span></li>
+            <li>True Server Push (VAPID) <span class="ok">Active</span></li>
+            <li>In-App Notification Bell <span class="ok">Active</span></li>
+            <li>Email Notifications <span class="ok">Active</span></li>
+            <li>PWA (Installable App) <span class="ok">Active</span></li>
+            <li>Offline Page (Service Worker) <span class="ok">Active</span></li>
+            <li>Knowledge Base <span class="ok">Active</span></li>
+            <li>IT Asset Registry <span class="ok">Active</span></li>
+            <li>DB Backup / Restore <span class="ok">Active</span></li>
+            <li>VoIP Call Tracking <span class="ok">Active</span></li>
+        </ul>
+    </div>
+
+    <div class="c">
         <h3>🗄 Database Models</h3>
         <ul>
-            <li>Ticket <span>helpdesk.Ticket</span></li>
-            <li>TicketComment <span>helpdesk.TicketComment</span></li>
-            <li>Category / Tag <span>helpdesk.Category</span></li>
-            <li>AuditLog <span>helpdesk.AuditLog</span></li>
-            <li>KBArticle <span>helpdesk.KBArticle</span></li>
-            <li>Asset <span>helpdesk.Asset</span></li>
-            <li>DatabaseBackup <span>helpdesk.DatabaseBackup</span></li>
-            <li>LearnedPhrase <span>helpdesk.LearnedPhrase</span></li>
-            <li>DatabaseYear <span>helpdesk.DatabaseYear</span></li>
-            <li>PendingNotification <span>helpdesk.PendingNotification</span></li>
-            <li>UserProfile <span>accounts.UserProfile</span></li>
-            <li>MFALog <span>accounts.MFALog</span></li>
-            <li>TermsVersion <span>accounts.TermsVersion</span></li>
-            <li>UserTermsAcceptance <span>accounts.UserTermsAcceptance</span></li>
-            <li>VoIPCall <span>voip.VoIPCall</span></li>
-            <li>Extension <span>voip.Extension</span></li>
+            <li>Ticket, TicketComment <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>Category, Tag, AuditLog <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>KBArticle, Asset <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>DatabaseBackup, DatabaseYear <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>TicketTemplate <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>RecurringTicket <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>PendingNotification <span style="color:#8b949e;font-size:10px;">helpdesk</span></li>
+            <li>UserProfile, MFALog <span style="color:#8b949e;font-size:10px;">accounts</span></li>
+            <li>TermsVersion, UserTermsAcceptance <span style="color:#8b949e;font-size:10px;">accounts</span></li>
+            <li>VoIPCall, Extension <span style="color:#8b949e;font-size:10px;">voip</span></li>
         </ul>
     </div>
 
-    <div class="about-card">
-        <h3>👥 Permission Levels</h3>
-        <ul>
-            <li>Administrator <span>Full access</span></li>
-            <li>IT Staff <span>Tickets + Assets + KB</span></li>
-            <li>Regular User <span>Own tickets only</span></li>
-            <li>MFA Admin <span>Enroll + unlock users</span></li>
-            <li>T&amp;C Admin <span>Publish new versions</span></li>
-        </ul>
-    </div>
-
-    <div class="about-card">
-        <h3>🔒 Security Features</h3>
-        <ul>
-            <li>Face Recognition MFA <span>face-api.js (browser)</span></li>
-            <li>TOTP MFA <span>RFC 6238 via pyotp</span></li>
-            <li>Backup Codes <span>8 one-time codes</span></li>
-            <li>Face Lockout <span>5 fails = 15min lock</span></li>
-            <li>Terms &amp; Conditions <span>Versioned, audited</span></li>
-            <li>Full Audit Trail <span>Every action logged</span></li>
-            <li>CSRF Protection <span>Django built-in</span></li>
-            <li>Session Security <span>HttpOnly cookies</span></li>
-        </ul>
-    </div>
-
-    <div class="about-card">
+    <div class="c">
         <h3>📋 Management Commands</h3>
         <ul>
-            <li><code>seed_data</code> <span>Create demo data</span></li>
-            <li><code>check_sla</code> <span>Escalate overdue tickets</span></li>
-            <li><code>check_sla --dry-run</code> <span>Preview only</span></li>
+            <li><code style="color:#79c0ff;">seed_data</code> <span>Create demo data + T&C</span></li>
+            <li><code style="color:#79c0ff;">check_sla</code> <span>Escalate overdue tickets</span></li>
+            <li><code style="color:#79c0ff;">check_sla --dry-run</code> <span>Preview only</span></li>
+            <li><code style="color:#79c0ff;">process_recurring</code> <span>Create scheduled tickets</span></li>
+            <li><code style="color:#79c0ff;">process_recurring --dry-run</code> <span>Preview</span></li>
         </ul>
-        <h3 style="margin-top:14px;">🔄 Scheduled Tasks</h3>
+        <h3 style="margin-top:16px;">🚀 Run Commands</h3>
         <ul>
-            <li>SLA Check <span>Every 30 minutes</span></li>
-        </ul>
-        <h3 style="margin-top:14px;">📦 Run Commands</h3>
-        <ul>
-            <li>HTTP <span>py manage.py runserver 0.0.0.0:8000</span></li>
-            <li>HTTPS <span>python run_https.py</span></li>
+            <li>HTTP <span style="font-size:10px;font-family:monospace;color:#79c0ff;">py manage.py runserver 0.0.0.0:8000</span></li>
+            <li>HTTPS (LAN) <span style="font-size:10px;font-family:monospace;color:#79c0ff;">python run_https.py</span></li>
         </ul>
     </div>
 
-    <div class="about-card">
-        <h3>📞 Support &amp; Contact</h3>
+    <div class="c">
+        <h3>👥 Permission Levels</h3>
         <ul>
-            <li>Municipality <span>Beitbridge, Zimbabwe</span></li>
-            <li>IT Department <span>Help Desk</span></li>
-            <li>Default Admin <span>admin / admin123!</span></li>
-            <li>Default URL <span>http://localhost:8000</span></li>
-            <li>LAN HTTPS <span>https://&lt;your-ip&gt;:8000</span></li>
+            <li>Administrator <span>Full system access</span></li>
+            <li>IT Staff <span>Tickets, Assets, KB, Backup</span></li>
+            <li>Regular User <span>IT Self-Service Portal only</span></li>
+        </ul>
+        <h3 style="margin-top:16px;">📞 Default Login</h3>
+        <ul>
+            <li>Username <span>admin</span></li>
+            <li>Password <span>admin123!</span></li>
+            <li>URL (HTTP) <span>http://localhost:8000</span></li>
+            <li>URL (HTTPS/LAN) <span>https://&lt;ip&gt;:8000</span></li>
         </ul>
     </div>
 </div>
-
 <p style="margin-top:24px;font-size:11px;color:#6e7681;text-align:center;">
     BeitDesk v1.0 &copy; 2025–2026 Municipality of Beitbridge &bull;
-    Developed by Bl@de_zar | Pearson Nyirenda &bull;
-    Ambition · Perseverance · Success
+    Developed by Bl@de_zar | Pearson Nyirenda &bull; Ambition · Perseverance · Success
 </p>
 {% endblock %}

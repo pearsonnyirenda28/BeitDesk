@@ -217,112 +217,113 @@ const PROMPTS = [
     'Final capture — hold still',
 ];
 
-const video  = document.getElementById('videoEl');
-const ring   = document.getElementById('faceRing');
-const status = document.getElementById('camStatus');
+var video  = document.getElementById('videoEl');
+var ring   = document.getElementById('faceRing');
+var status = document.getElementById('camStatus');
 
-// QR served as server-side PNG
-                }
-            });
-    });
-}
-
-// ── Camera / Face Models ──────────────────────────────────────────────────────
-async function checkCameraAvailable() {
-    // Camera requires HTTPS (except localhost)
-    const isSecure = location.protocol === 'https:' ||
-                     location.hostname === 'localhost' ||
-                     location.hostname === '127.0.0.1';
+// ── Camera startup ───────────────────────────────────────────────────────────
+window.addEventListener('load', function() {
+    var isSecure = location.protocol === 'https:' ||
+                   location.hostname === 'localhost' ||
+                   location.hostname === '127.0.0.1';
     if (!isSecure) {
-        status.textContent = '⚠ Camera requires HTTPS. Run: python run_https.py';
-        document.getElementById('startBtn').disabled = true;
-        document.getElementById('startBtn').title = 'Start HTTPS server first';
-        document.getElementById('startBtn').innerHTML = '<i class="fas fa-lock"></i> HTTPS Required';
-        return false;
+        if (status) status.textContent = '⚠ Camera requires HTTPS. Run: python run_https.py';
+        var btn = document.getElementById('startBtn');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-lock"></i> HTTPS Required'; }
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        status.textContent = '⚠ Camera not supported in this browser. Use Chrome or Edge.';
-        document.getElementById('startBtn').disabled = true;
-        return false;
-    }
-    return true;
-}
+});
 
 async function startCamera() {
-    const ok = await checkCameraAvailable();
-    if (!ok) return;
-
-    document.getElementById('startBtn').disabled = true;
-    document.getElementById('startBtn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading...';
-    status.textContent = 'Loading face detection models (~6MB, one-time download)...';
+    var startBtn = document.getElementById('startBtn');
+    var isSecure = location.protocol === 'https:' ||
+                   location.hostname === 'localhost' ||
+                   location.hostname === '127.0.0.1';
+    if (!isSecure) {
+        if (status) status.textContent = '⚠ Camera requires HTTPS. Run: python run_https.py';
+        return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (status) status.textContent = '⚠ Use Chrome or Edge browser for camera access.';
+        return;
+    }
+    if (startBtn) { startBtn.disabled = true; startBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading models...'; }
+    if (status) status.textContent = 'Loading face models (may take 10-20 seconds on first use)...';
 
     if (!modelsLoaded) {
         try {
+            // Use tiny models — ~270KB vs 5.4MB for SSD MobileNet
             await Promise.all([
-                faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
-                faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-                faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+                faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+                faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
+                faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
             ]);
             modelsLoaded = true;
-            status.textContent = 'Models loaded. Starting camera...';
+            if (status) status.textContent = 'Models ready. Opening camera...';
         } catch(e) {
-            status.textContent = '✗ Could not load face models. Check internet connection and try again.';
-            document.getElementById('startBtn').disabled = false;
-            document.getElementById('startBtn').innerHTML = '<i class="fas fa-rotate"></i> Retry';
+            if (status) status.textContent = '✗ Failed to load models: ' + e.message;
+            if (startBtn) { startBtn.disabled = false; startBtn.innerHTML = '<i class="fas fa-rotate"></i> Retry'; }
             return;
         }
     }
-
     try {
         stream = await navigator.mediaDevices.getUserMedia(
-            {video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}});
+            {video: {facingMode: 'user', width: {ideal:320}, height: {ideal:240}}});
         video.srcObject = stream;
-        await new Promise(r => { video.onloadedmetadata = r; });
-        ring.className = 'face-ring active';
-        document.getElementById('startBtn').style.display = 'none';
-        document.getElementById('dot1').className = 'cap-dot current';
-        status.textContent = PROMPTS[0];
-        scanTimer = setInterval(captureFrame, 1800);
+        await new Promise(function(r) { video.onloadedmetadata = r; });
+        await video.play();
+        await new Promise(function(r) { setTimeout(r, 300); });
+        if (ring) ring.className = 'face-ring active';
+        if (startBtn) startBtn.style.display = 'none';
+        var d1 = document.getElementById('dot1');
+        if (d1) d1.className = 'cap-dot current';
+        if (status) status.textContent = PROMPTS[0];
+        if (scanTimer) clearInterval(scanTimer);
+        scanTimer = setInterval(captureFrame, 2000);
     } catch(e) {
-        let msg = '✗ Camera access denied. ';
-        if (e.name === 'NotAllowedError') {
-            msg += 'Click the camera icon in your browser address bar and allow access.';
-        } else if (e.name === 'NotFoundError') {
-            msg += 'No camera found. Connect a webcam and try again.';
-        } else {
-            msg += e.message;
-        }
-        status.textContent = msg;
-        document.getElementById('startBtn').disabled = false;
-        document.getElementById('startBtn').innerHTML = '<i class="fas fa-camera"></i> Start Camera';
+        var msg = '✗ Camera error: ';
+        if (e.name === 'NotAllowedError') msg += 'Permission denied — click the camera icon in address bar and allow, then retry.';
+        else if (e.name === 'NotFoundError') msg += 'No camera found — connect a USB webcam and retry.';
+        else if (e.name === 'NotReadableError') msg += 'Camera in use by another app — close other apps and retry.';
+        else msg += e.message;
+        if (status) status.textContent = msg;
+        if (startBtn) { startBtn.disabled = false; startBtn.innerHTML = '<i class="fas fa-camera"></i> Start Camera'; }
     }
 }
-
-// Check HTTPS on page load and show warning if needed
-window.addEventListener('load', function() {
-    checkCameraAvailable();
-});
 
 async function captureFrame() {
     if (capturing || captureCount >= TOTAL_CAPTURES) return;
     capturing = true;
-    const det = await faceapi
-        .detectSingleFace(video, new faceapi.SsdMobilenetv1Options({minConfidence:0.5}))
-        .withFaceLandmarks().withFaceDescriptor();
-    capturing = false;
-    if (!det) { status.textContent = 'No face detected — move closer'; return; }
-    embeddings.push(Array.from(det.descriptor));
-    const dot = document.getElementById('dot'+(captureCount+1));
-    dot.className = 'cap-dot filled'; dot.innerHTML = '✓';
+    try {
+        // TinyFaceDetector — ~270KB RAM vs 5.4MB for SSD MobileNet
+        var tinyOpts = new faceapi.TinyFaceDetectorOptions({inputSize: 224, scoreThreshold: 0.4});
+        var det = await faceapi
+            .detectSingleFace(video, tinyOpts)
+            .withFaceLandmarks(true)
+            .withFaceDescriptor();
+        if (!det) {
+            if (status) status.textContent = 'No face detected — face the camera in good light';
+            capturing = false;
+            return;
+        }
+        embeddings.push(Array.from(det.descriptor));
+    } catch(e) {
+        console.warn('Detection error:', e.message);
+        capturing = false;
+        return;
+    }
+    var dot = document.getElementById('dot' + (captureCount + 1));
+    if (dot) { dot.className = 'cap-dot filled'; dot.innerHTML = '✓'; }
     captureCount++;
     if (captureCount < TOTAL_CAPTURES) {
-        document.getElementById('dot'+(captureCount+1)).className = 'cap-dot current';
-        status.textContent = PROMPTS[captureCount];
+        var nextDot = document.getElementById('dot' + (captureCount + 1));
+        if (nextDot) nextDot.className = 'cap-dot current';
+        if (status) status.textContent = PROMPTS[captureCount];
     } else {
         clearInterval(scanTimer);
-        ring.className = 'face-ring done';
-        status.textContent = '✓ All samples captured!';
-        document.getElementById('retakeBtn').style.display = 'inline-flex';
+        if (ring) ring.className = 'face-ring done';
+        if (status) status.textContent = '✓ All 5 samples captured — saving...';
+        var retBtn = document.getElementById('retakeBtn');
+        if (retBtn) retBtn.style.display = 'inline-flex';
         await submitEnrollment();
     }
 }
@@ -353,13 +354,14 @@ async function submitEnrollment() {
 
 function retakeCaptures() {
     embeddings=[]; captureCount=0; capturing=false;
-    document.querySelectorAll('.cap-dot').forEach((d,i)=>{d.className='cap-dot';d.textContent=i+1;});
-    document.getElementById('dot1').className='cap-dot current';
-    ring.className='face-ring active';
-    document.getElementById('retakeBtn').style.display='none';
-    document.getElementById('faceResult').innerHTML='';
-    status.textContent = PROMPTS[0];
-    scanTimer = setInterval(captureFrame, 1500);
+    for(var i=1;i<=5;i++){var d=document.getElementById('dot'+i);if(d){d.className='cap-dot';d.textContent=String(i);}}
+    var d1=document.getElementById('dot1'); if(d1) d1.className='cap-dot current';
+    if(ring) ring.className='face-ring active';
+    var rb=document.getElementById('retakeBtn'); if(rb) rb.style.display='none';
+    var fr=document.getElementById('faceResult'); if(fr) fr.innerHTML='';
+    if(status) status.textContent=PROMPTS[0];
+    if(scanTimer) clearInterval(scanTimer);
+    scanTimer=setInterval(captureFrame,2000);
 }
 
 async function confirmTotp() {

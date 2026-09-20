@@ -2,26 +2,24 @@
 Django==5.2.3
 django-widget-tweaks==1.5.0
 
-# ── Environment & Configuration ───────────────────────────────────────────────
+# ── Environment ───────────────────────────────────────────────────────────────
 python-dotenv==1.0.1
 
 # ── Database ──────────────────────────────────────────────────────────────────
-psycopg2-binary==2.9.12        # PostgreSQL driver (production)
-# SQLite is built into Python — no install needed for development
+psycopg2-binary==2.9.12
 
 # ── Static Files & HTTPS ─────────────────────────────────────────────────────
-whitenoise==6.7.0              # Serve static files in production
-werkzeug>=3.0.0                # HTTPS dev server (python run_https.py)
+whitenoise==6.7.0
+werkzeug>=3.0.0
 
-# ── MFA — Face Recognition & TOTP ────────────────────────────────────────────
-pyotp==2.9.0                   # TOTP/HOTP authenticator codes (Google Authenticator)
-qrcode[pil]==7.4.2             # QR code generation for TOTP enrollment
-Pillow>=10.0.0                 # Image processing (QR codes + PWA icon generation)
+# ── MFA ───────────────────────────────────────────────────────────────────────
+pyotp==2.9.0
+qrcode[pil]==7.4.2
+Pillow>=10.0.0
 
-# ── Optional: Server-side Web Push Notifications ─────────────────────────────
-# Uncomment when you have VAPID keys configured in settings.py
-# pywebpush>=2.0.0
+# ── Web Push Notifications (VAPID) ───────────────────────────────────────────
+pywebpush>=2.0.0
+cryptography>=42.0.0
 
-# ── Optional: Production Server ───────────────────────────────────────────────
-# Uncomment for Linux production deployment behind Nginx
+# ── Optional Production ───────────────────────────────────────────────────────
 # gunicorn>=21.0.0

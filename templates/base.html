@@ -24,8 +24,11 @@
     <style>
         :root {
             --bg-primary:#0d1117; --bg-secondary:#161b22; --bg-tertiary:#21262d;
-            --bg-card:#1c2128; --border:#30363d; --border-subtle:#21262d;
-            --text-primary:#e6edf3; --text-secondary:#8b949e; --text-muted:#6e7681;
+            --bg-card:#1c2128; --border:#3d444d; --border-subtle:#2d333b;
+            /* ACCESSIBILITY: higher contrast text colors */
+            --text-primary:#f0f6fc;        /* was #e6edf3 — brighter */
+            --text-secondary:#b1bac4;      /* was #8b949e — +30% brighter */
+            --text-muted:#9198a1;          /* was #6e7681 — +40% brighter */
             --accent:#1a6b30; --accent-hover:#2d8a45; --accent-muted:#1a6b3026;
             --gold:#c9a227; --gold-muted:#c9a22726;
             --success:#238636; --success-text:#3fb950;
@@ -34,8 +37,24 @@
             --info:#0d419d; --info-text:#58a6ff;
             --sidebar-width:265px; --topbar-height:56px;
             --radius:6px; --radius-lg:10px;
+            /* ACCESSIBILITY: Form control variables */
+            --form-bg:#2a3140;             /* clear distinct background */
+            --form-border:#4a5568;         /* visible border */
+            --form-text:#f0f6fc;           /* bright readable text */
+            --form-label:#b1bac4;          /* clear label color */
+            --form-placeholder:#7a8694;    /* visible placeholder */
+            --form-focus-border:#3fb950;   /* bright green focus ring */
+            --form-focus-ring:0 0 0 3px rgba(63,185,80,.25);
         }
         *{box-sizing:border-box;margin:0;padding:0;}
+        /* Force dark styling on ALL native form elements — prevents white OS dropdown */
+        select,input,textarea{
+            color-scheme:dark;
+            background-color:var(--form-bg,#2a3140);
+            color:var(--form-text,#f0f6fc);
+            border-color:var(--form-border,#4a5568);
+        }
+        select option{background:#2a3140;color:#f0f6fc;}
         body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);
              color:var(--text-primary);min-height:100vh;position:relative;}
         /* Council building background — clearly visible */
@@ -172,33 +191,34 @@
 
         /* ── TABLES ── */
         .table-wrapper{overflow-x:auto;}
-        table{width:100%;border-collapse:collapse;font-size:13px;}
-        thead tr{border-bottom:1px solid var(--border);}
-        th{padding:8px 13px;text-align:left;font-size:10px;font-weight:600;
-            color:var(--text-muted);letter-spacing:.5px;text-transform:uppercase;}
-        td{padding:10px 13px;border-bottom:1px solid var(--border-subtle);vertical-align:middle;}
+        table{width:100%;border-collapse:collapse;font-size:14px;}
+        thead tr{border-bottom:2px solid var(--border);}
+        th{padding:10px 14px;text-align:left;font-size:11px;font-weight:700;
+            color:var(--text-secondary);letter-spacing:.5px;text-transform:uppercase;}
+        td{padding:12px 14px;border-bottom:1px solid var(--border-subtle);vertical-align:middle;
+           color:var(--text-primary);font-size:13px;}
         tr:last-child td{border-bottom:none;}
-        tr:hover td{background:var(--bg-tertiary);}
+        tr:hover td{background:rgba(255,255,255,.03);}
 
-        /* ── BADGES ── */
-        .badge{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;
-            border-radius:4px;font-size:10px;font-weight:600;letter-spacing:.3px;text-transform:uppercase;}
-        .badge-open{background:rgba(13,65,157,.3);color:var(--info-text);border:1px solid rgba(88,166,255,.2);}
-        .badge-in_progress{background:rgba(31,111,235,.2);color:#388bfd;border:1px solid rgba(56,139,253,.2);}
-        .badge-pending{background:rgba(158,106,3,.3);color:var(--warning-text);border:1px solid rgba(210,153,34,.2);}
-        .badge-resolved{background:rgba(35,134,54,.3);color:var(--success-text);border:1px solid rgba(63,185,80,.2);}
-        .badge-closed{background:rgba(110,118,129,.2);color:var(--text-muted);border:1px solid var(--border);}
-        .badge-reopened{background:rgba(218,54,51,.2);color:var(--danger-text);border:1px solid rgba(248,81,73,.2);}
-        .badge-critical{background:rgba(218,54,51,.3);color:var(--danger-text);border:1px solid rgba(248,81,73,.2);}
-        .badge-high{background:rgba(219,100,0,.3);color:#f0883e;border:1px solid rgba(240,136,62,.2);}
-        .badge-medium{background:rgba(158,106,3,.3);color:var(--warning-text);border:1px solid rgba(210,153,34,.2);}
-        .badge-low{background:rgba(35,134,54,.2);color:var(--success-text);border:1px solid rgba(63,185,80,.2);}
-        .badge-active{background:rgba(35,134,54,.3);color:var(--success-text);}
-        .badge-ringing{background:rgba(158,106,3,.3);color:var(--warning-text);}
-        .badge-on_hold{background:rgba(13,65,157,.2);color:var(--info-text);}
-        .badge-missed{background:rgba(218,54,51,.3);color:var(--danger-text);}
-        .badge-completed{background:rgba(110,118,129,.2);color:var(--text-muted);}
-        .badge-voicemail{background:rgba(31,111,235,.15);color:var(--info-text);}
+        /* ── BADGES — higher contrast for visibility ── */
+        .badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;
+            border-radius:4px;font-size:11px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;}
+        .badge-open{background:rgba(13,65,157,.4);color:#79c0ff;border:1px solid rgba(88,166,255,.4);}
+        .badge-in_progress{background:rgba(31,111,235,.3);color:#79c0ff;border:1px solid rgba(56,139,253,.4);}
+        .badge-pending{background:rgba(158,106,3,.4);color:#e3b341;border:1px solid rgba(210,153,34,.4);}
+        .badge-resolved{background:rgba(35,134,54,.4);color:#56d364;border:1px solid rgba(63,185,80,.4);}
+        .badge-closed{background:rgba(110,118,129,.3);color:#cdd9e5;border:1px solid rgba(145,152,161,.4);}
+        .badge-reopened{background:rgba(218,54,51,.3);color:#ff7b72;border:1px solid rgba(248,81,73,.4);}
+        .badge-critical{background:rgba(218,54,51,.4);color:#ff7b72;border:1px solid rgba(248,81,73,.4);}
+        .badge-high{background:rgba(219,100,0,.4);color:#ffa657;border:1px solid rgba(240,136,62,.4);}
+        .badge-medium{background:rgba(158,106,3,.4);color:#e3b341;border:1px solid rgba(210,153,34,.4);}
+        .badge-low{background:rgba(35,134,54,.3);color:#56d364;border:1px solid rgba(63,185,80,.3);}
+        .badge-active{background:rgba(35,134,54,.4);color:#56d364;border:1px solid rgba(63,185,80,.3);}
+        .badge-ringing{background:rgba(158,106,3,.4);color:#e3b341;}
+        .badge-on_hold{background:rgba(13,65,157,.3);color:#79c0ff;}
+        .badge-missed{background:rgba(218,54,51,.4);color:#ff7b72;}
+        .badge-completed{background:rgba(110,118,129,.3);color:#cdd9e5;}
+        .badge-voicemail{background:rgba(31,111,235,.2);color:#79c0ff;}
 
         /* ── BUTTONS ── */
         .btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;
@@ -214,15 +234,42 @@
         .btn-icon{width:30px;height:30px;padding:0;justify-content:center;}
 
         /* ── FORMS ── */
-        .form-group{margin-bottom:13px;}
-        .form-label{display:block;font-size:12px;font-weight:500;color:var(--text-secondary);margin-bottom:5px;}
-        .form-control,.form-select{width:100%;padding:7px 11px;background:var(--bg-tertiary);
-            border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);
-            font-size:13px;font-family:'Inter',sans-serif;transition:border-color .15s;}
-        .form-control:focus,.form-select:focus{outline:none;border-color:var(--accent);
-            box-shadow:0 0 0 3px rgba(26,107,48,.15);}
-        .form-control::placeholder{color:var(--text-muted);}
-        textarea.form-control{resize:vertical;}
+        .form-group{margin-bottom:14px;}
+        .form-label{display:block;font-size:13px;font-weight:600;
+            color:var(--form-label);margin-bottom:6px;letter-spacing:.2px;}
+        .form-control,.form-select{
+            width:100%;padding:9px 13px;
+            background:var(--form-bg);
+            border:2px solid var(--form-border);
+            border-radius:var(--radius);
+            color:var(--form-text);
+            font-size:14px;
+            font-family:'Inter',-apple-system,sans-serif;
+            transition:border-color .15s,box-shadow .15s;
+            -webkit-font-smoothing:antialiased;
+        }
+        .form-select{
+            appearance:none;-webkit-appearance:none;
+            color-scheme:dark;
+            background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23b1bac4' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+            background-repeat:no-repeat;
+            background-position:right 12px center;
+            background-size:12px;
+            padding-right:36px;
+        }
+        .form-select option{background:#2a3140;color:#f0f6fc;}
+        /* Force dark color-scheme on ALL native selects site-wide */
+        select{color-scheme:dark;}
+        .form-control:focus,.form-select:focus{
+            outline:none;
+            border-color:var(--form-focus-border);
+            box-shadow:var(--form-focus-ring);
+            background:#2d3748;
+        }
+        .form-control::placeholder{color:var(--form-placeholder);font-size:13px;}
+        textarea.form-control{resize:vertical;min-height:90px;line-height:1.6;}
+        .form-control[readonly],.form-select[disabled]{opacity:.7;cursor:not-allowed;}
+        .form-control-sm,.form-select-sm{padding:6px 10px;font-size:13px;}
 
         /* ── GRID ── */
         .grid{display:grid;gap:14px;}
@@ -375,14 +422,30 @@
             <span class="nav-icon-box icon-blue"><i class="fas fa-book-bookmark"></i></span>Knowledge Base
         </a>
         {% if request.user.is_staff %}
-        <a class="nav-item {% if 'kb_create' == request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'kb_create' %}">
-            <span class="nav-icon-box icon-green"><i class="fas fa-plus"></i></span>New KB Article
-        </a>
         <a class="nav-item {% if 'asset' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'asset_list' %}">
             <span class="nav-icon-box icon-orange"><i class="fas fa-computer"></i></span>Asset Registry
         </a>
+        <a class="nav-item {% if 'template' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'template_list' %}">
+            <span class="nav-icon-box icon-teal"><i class="fas fa-copy"></i></span>Ticket Templates
+        </a>
+        <a class="nav-item {% if 'recurring' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'recurring_list' %}">
+            <span class="nav-icon-box icon-purple"><i class="fas fa-calendar-plus"></i></span>Recurring Tickets
+        </a>
         {% endif %}
     </div>
+
+    <!-- Requester Portal -->
+    {% if not request.user.is_staff %}
+    <div class="sidebar-section">
+        <div class="sidebar-section-label">My Requests</div>
+        <a class="nav-item {% if 'portal' in request.resolver_match.url_name|default:'' %}active{% endif %}" href="{% url 'portal' %}">
+            <span class="nav-icon-box icon-green"><i class="fas fa-inbox"></i></span>My IT Requests
+        </a>
+        <a class="nav-item" href="{% url 'portal_create' %}">
+            <span class="nav-icon-box icon-blue"><i class="fas fa-plus"></i></span>New Request
+        </a>
+    </div>
+    {% endif %}
 
     <!-- System -->
     <div class="sidebar-section">
@@ -675,10 +738,22 @@ pollNotifications();
 setInterval(pollNotifications,30000);
 
 // ── Web Push ──────────────────────────────────────────────────────────────────
+// VAPID public key from server — required for real server-push
+const VAPID_PUB = '{{ PUSH_PUBLIC_KEY|default:"" }}';
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    const array = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; ++i) array[i] = raw.charCodeAt(i);
+    return array;
+}
+
 let pushEnabled=false;
 async function togglePush(){
     if(!('serviceWorker'in navigator)||!('PushManager'in window)){
-        alert('Push notifications need Chrome or Edge.\niOS: use Safari \u2192 Add to Home Screen.');return;
+        alert('Push notifications need Chrome or Edge.\niOS: use Safari → Add to Home Screen.');return;
     }
     if(pushEnabled){
         const reg=await navigator.serviceWorker.ready;
@@ -693,13 +768,21 @@ async function togglePush(){
     if(perm!=='granted'){alert('Notifications blocked. Allow them in your browser site settings.');return;}
     try{
         const reg=await navigator.serviceWorker.ready;
-        const sub=await reg.pushManager.subscribe({userVisibleOnly:true});
+        const subOptions = {userVisibleOnly:true};
+        // Use VAPID key if available for real server-push
+        if(VAPID_PUB) {
+            subOptions.applicationServerKey = urlBase64ToUint8Array(VAPID_PUB);
+        }
+        const sub=await reg.pushManager.subscribe(subOptions);
         await fetch('/dashboard/api/push/subscribe/',{method:'POST',
             headers:{'Content-Type':'application/json','X-CSRFToken':getCsrf()},
             body:JSON.stringify({subscription:sub.toJSON(),enabled:true})});
         pushEnabled=true;updatePushBtn();
-        alert('Push notifications enabled! You\u2019ll receive alerts even when BeitDesk is in the background.');
-    }catch(e){console.warn('Push error:',e);}
+        alert('Push notifications enabled! You\'ll receive alerts even when BeitDesk is in the background.');
+    }catch(e){
+        console.warn('Push error:',e);
+        alert('Could not enable push notifications: ' + e.message);
+    }
 }
 function updatePushBtn(){
     const btn=document.getElementById('pushToggleBtn');

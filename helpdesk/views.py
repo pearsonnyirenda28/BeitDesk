@@ -1419,3 +1419,341 @@ def export_assets_csv(request):
     ts = timezone.now().strftime('%Y%m%d_%H%M')
     response['Content-Disposition'] = f'attachment; filename="beitdesk_assets_{ts}.csv"'
     return response
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# RECURRING TICKETS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@login_required
+def recurring_list(request):
+    if not request.user.is_staff:
+        messages.error(request, 'IT Staff access required.')
+        return redirect('dashboard')
+    schedules = RecurringTicket.objects.select_related(
+        'category','assigned_to','created_by').order_by('-is_active','-created_at')
+    return render(request, 'helpdesk/recurring_list.html', {
+        'schedules': schedules,
+        'total': schedules.count(),
+        'active': schedules.filter(is_active=True).count(),
+    })
+
+
+@login_required
+def recurring_create(request):
+    if not request.user.is_staff:
+        messages.error(request, 'IT Staff access required.')
+        return redirect('dashboard')
+    from django.contrib.auth.models import User
+    if request.method == 'POST':
+        from django.utils import timezone as tz
+        import calendar as cal
+        freq = request.POST.get('frequency', 'WEEKLY')
+        dom = request.POST.get('day_of_month', '1')
+        try:
+            dom = int(dom)
+        except Exception:
+            dom = 1
+        # Compute next_due_at
+        now = tz.now()
+        today = now.date()
+        if freq == 'DAILY':
+            next_due = now + __import__('datetime').timedelta(days=1)
+        elif freq == 'MONTHLY':
+            m = today.month + 1
+            y = today.year + (1 if m > 12 else 0)
+            m = m if m <= 12 else m - 12
+            day = min(dom, cal.monthrange(y, m)[1])
+            from django.utils.timezone import make_aware
+            import datetime
+            next_due = make_aware(datetime.datetime(y, m, day, 6, 0))
+        else:
+            days = {'WEEKLY': 7, 'BIWEEKLY': 14}.get(freq, 7)
+            next_due = now + __import__('datetime').timedelta(days=days)
+
+        assigned_id = request.POST.get('assigned_to', '')
+        cat_id = request.POST.get('category', '')
+        sched = RecurringTicket.objects.create(
+            name=request.POST['name'].strip(),
+            frequency=freq,
+            day_of_month=dom if freq == 'MONTHLY' else None,
+            title_template=request.POST['title_template'].strip(),
+            description_template=request.POST.get('description_template','').strip(),
+            category_id=cat_id if cat_id else None,
+            priority=request.POST.get('priority', 'medium'),
+            assigned_to_id=assigned_id if assigned_id else None,
+            is_active=bool(request.POST.get('is_active')),
+            next_due_at=next_due,
+            created_by=request.user,
+        )
+        log_action(request, AuditLog.ACTION_CREATE, 'RecurringTicket',
+                   str(sched.pk), sched.name)
+        messages.success(request, f'Recurring schedule "{sched.name}" created.')
+        return redirect('recurring_list')
+
+    cats = Category.objects.all()
+    from django.contrib.auth.models import User
+    staff = User.objects.filter(is_staff=True, is_active=True)
+    return render(request, 'helpdesk/recurring_form.html', {
+        'page_title': 'New Recurring Schedule',
+        'categories': cats, 'staff_users': staff,
+        'freq_choices': [('DAILY','Daily'),('WEEKLY','Weekly'),
+                         ('BIWEEKLY','Bi-weekly'),('MONTHLY','Monthly')],
+        'priority_choices': Ticket.PRIORITY_CHOICES,
+    })
+
+
+@login_required
+def recurring_toggle(request, pk):
+    if not request.user.is_staff:
+        return redirect('dashboard')
+    sched = get_object_or_404(RecurringTicket, pk=pk)
+    sched.is_active = not sched.is_active
+    sched.save(update_fields=['is_active'])
+    state = 'enabled' if sched.is_active else 'paused'
+    messages.success(request, f'Schedule "{sched.name}" {state}.')
+    return redirect('recurring_list')
+
+
+@login_required
+def recurring_delete(request, pk):
+    if not request.user.is_superuser:
+        messages.error(request, 'Admin access required.')
+        return redirect('recurring_list')
+    sched = get_object_or_404(RecurringTicket, pk=pk)
+    name = sched.name
+    sched.delete()
+    messages.success(request, f'Schedule "{name}" deleted.')
+    return redirect('recurring_list')
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# TICKET TEMPLATES
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@login_required
+def template_list(request):
+    if not request.user.is_staff:
+        messages.error(request, 'IT Staff access required.')
+        return redirect('dashboard')
+    templates = TicketTemplate.objects.select_related('category','created_by')\
+                              .order_by('-is_active','-use_count','-created_at')
+    return render(request, 'helpdesk/template_list.html', {
+        'templates': templates,
+        'total': templates.count(),
+    })
+
+
+@login_required
+def template_create(request):
+    if not request.user.is_staff:
+        messages.error(request, 'IT Staff access required.')
+        return redirect('dashboard')
+    if request.method == 'POST':
+        cat_id = request.POST.get('category','')
+        tmpl = TicketTemplate.objects.create(
+            name=request.POST['name'].strip(),
+            description=request.POST.get('description','').strip(),
+            icon=request.POST.get('icon','fas fa-ticket').strip(),
+            title_template=request.POST['title_template'].strip(),
+            description_template=request.POST.get('description_template','').strip(),
+            category_id=cat_id if cat_id else None,
+            priority=request.POST.get('priority','medium'),
+            is_active=bool(request.POST.get('is_active')),
+            created_by=request.user,
+        )
+        log_action(request, AuditLog.ACTION_CREATE, 'TicketTemplate',
+                   str(tmpl.pk), tmpl.name)
+        messages.success(request, f'Template "{tmpl.name}" created.')
+        return redirect('template_list')
+
+    cats = Category.objects.all()
+    return render(request, 'helpdesk/template_form.html', {
+        'page_title': 'New Ticket Template',
+        'categories': cats,
+        'priority_choices': Ticket.PRIORITY_CHOICES,
+        'icon_choices': [
+            ('fas fa-laptop','Laptop'),('fas fa-print','Printer'),
+            ('fas fa-wifi','Network'),('fas fa-envelope','Email'),
+            ('fas fa-lock','Password / Access'),('fas fa-desktop','Desktop PC'),
+            ('fas fa-mobile-screen','Phone'),('fas fa-server','Server'),
+            ('fas fa-bug','Software Bug'),('fas fa-plug','Hardware'),
+            ('fas fa-shield-halved','Security'),('fas fa-database','Database'),
+        ],
+    })
+
+
+@login_required
+def template_delete(request, pk):
+    if not request.user.is_superuser:
+        messages.error(request, 'Admin access required.')
+        return redirect('template_list')
+    tmpl = get_object_or_404(TicketTemplate, pk=pk)
+    name = tmpl.name
+    tmpl.delete()
+    messages.success(request, f'Template "{name}" deleted.')
+    return redirect('template_list')
+
+
+def api_templates(request):
+    """Return active templates as JSON for quick-fill on ticket_create."""
+    if not request.user.is_authenticated:
+        from django.http import JsonResponse
+        return JsonResponse({'templates': []})
+    templates = TicketTemplate.objects.filter(is_active=True)\
+                              .select_related('category')\
+                              .order_by('-use_count','-created_at')[:20]
+    data = [{
+        'id': t.pk,
+        'name': t.name,
+        'icon': t.icon,
+        'description': t.description,
+        'title': t.title_template,
+        'body': t.description_template,
+        'category': t.category_id,
+        'priority': t.priority,
+    } for t in templates]
+    from django.http import JsonResponse
+    return JsonResponse({'templates': data})
+
+
+def api_template_use(request, pk):
+    """Increment use_count when a template is applied."""
+    if request.method == 'POST' and request.user.is_authenticated:
+        TicketTemplate.objects.filter(pk=pk).update(
+            use_count=__import__('django.db.models',fromlist=['F']).F('use_count') + 1)
+    from django.http import JsonResponse
+    return JsonResponse({'ok': True})
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# REQUESTER PORTAL — Simplified view for non-IT staff
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@login_required
+def portal(request):
+    """Requester portal — modern self-service view for non-IT staff."""
+    user = request.user
+    if user.is_staff:
+        return redirect('dashboard')
+
+    my_tickets = Ticket.objects.filter(requester=user).select_related(
+        'category','assigned_to').order_by('-created_at')
+
+    open_count     = my_tickets.filter(status__in=['OPEN','IN_PROGRESS']).count()
+    resolved_count = my_tickets.filter(status__in=['RESOLVED','CLOSED']).count()
+
+    templates  = TicketTemplate.objects.filter(is_active=True).order_by('-use_count')[:12]
+    categories = Category.objects.all()
+
+    from helpdesk.models import KBArticle
+    kb_articles = KBArticle.objects.filter(is_published=True).order_by('-views')[:6]
+
+    # Default service categories when no templates exist
+    default_services = [
+        {'name':'Computer / Laptop',   'icon':'fas fa-laptop'},
+        {'name':'Printer',             'icon':'fas fa-print'},
+        {'name':'Internet / Network',  'icon':'fas fa-wifi'},
+        {'name':'Email',               'icon':'fas fa-envelope'},
+        {'name':'Password Reset',      'icon':'fas fa-lock'},
+        {'name':'Phone / VoIP',        'icon':'fas fa-phone'},
+        {'name':'Software',            'icon':'fas fa-bug'},
+        {'name':'Hardware',            'icon':'fas fa-computer'},
+    ]
+
+    return render(request, 'helpdesk/portal.html', {
+        'my_tickets':       my_tickets[:20],
+        'open_count':       open_count,
+        'resolved_count':   resolved_count,
+        'templates':        templates,
+        'categories':       categories,
+        'kb_articles':      kb_articles,
+        'default_services': default_services,
+        'total':            my_tickets.count(),
+    })
+
+
+@login_required
+def portal_create(request):
+    """Requester portal — raise a new ticket (simplified form)."""
+    if request.user.is_staff:
+        return redirect('ticket_create')
+
+    if request.method == 'POST':
+        title = request.POST.get('title','').strip()
+        description = request.POST.get('description','').strip()
+        priority = request.POST.get('priority','medium')
+        category_id = request.POST.get('category','')
+        template_id = request.POST.get('template_id','')
+
+        if not title:
+            messages.error(request, 'Please enter a title for your request.')
+            return redirect('portal_create')
+
+        import random, string
+        date_str = timezone.now().strftime('%Y%m%d')
+        rand_suffix = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
+        ticket_id = f"PRQ-{date_str}-{rand_suffix}"
+
+        section = request.POST.get('requester_section','').strip()
+        ticket = Ticket.objects.create(
+            ticket_id=ticket_id,
+            title=title,
+            description=description,
+            priority=priority.upper() if priority else 'MEDIUM',
+            category_id=category_id if category_id else None,
+            requester=request.user,
+            requester_name=request.user.get_full_name() or request.user.username,
+            requester_email=request.user.email,
+            requester_section=section,
+            status='OPEN',
+            source='PORTAL',
+        )
+
+        # Track template usage
+        if template_id:
+            TicketTemplate.objects.filter(pk=template_id).update(
+                use_count=__import__('django.db.models',fromlist=['F']).F('use_count') + 1)
+
+        log_action(request, AuditLog.ACTION_CREATE, 'Ticket',
+                   ticket.ticket_id, ticket.title,
+                   notes='Created via Requester Portal')
+
+        messages.success(request,
+            f'Your request [{ticket.ticket_id}] has been submitted. '
+            f'The IT team will respond shortly.')
+        return redirect('portal')
+
+    templates  = TicketTemplate.objects.filter(is_active=True).order_by('-use_count')[:12]
+    categories = Category.objects.all()
+    return render(request, 'helpdesk/portal_create.html', {
+        'templates': templates,
+        'categories': categories,
+    })
+
+
+@login_required
+def portal_ticket(request, ticket_id):
+    """Requester view of their own ticket — simplified read-only."""
+    if request.user.is_staff:
+        return redirect('ticket_detail', ticket_id=ticket_id)
+
+    ticket = get_object_or_404(Ticket, ticket_id=ticket_id, requester=request.user)
+    comments = ticket.comments.order_by('created_at')
+
+    if request.method == 'POST':
+        # Allow requester to add a comment
+        body = request.POST.get('comment','').strip()
+        if body:
+            from helpdesk.models import TicketComment
+            TicketComment.objects.create(
+                ticket=ticket, author=request.user,
+                body=body, is_internal=False)
+            log_action(request, AuditLog.ACTION_COMMENT, 'Ticket',
+                       ticket.ticket_id, ticket.title, notes=body[:100])
+            messages.success(request, 'Comment added.')
+            return redirect('portal_ticket', ticket_id=ticket_id)
+
+    return render(request, 'helpdesk/portal_ticket.html', {
+        'ticket': ticket, 'comments': comments,
+    })
