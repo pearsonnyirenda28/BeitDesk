@@ -170,6 +170,35 @@
             </span>
         </div>
         {% endif %}
+
+        <!-- Row 3: Tag filter -->
+        {% if all_tags %}
+        <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);
+                    display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span style="font-size:11px;color:var(--text-muted);flex-shrink:0;">
+                <i class="fas fa-tags"></i> Filter by tag:
+            </span>
+            {% if filters.tag %}
+            <a href="{% url 'ticket_list' %}"
+               style="font-size:11px;padding:2px 10px;border-radius:10px;
+                      background:rgba(218,54,51,.15);color:var(--danger-text);
+                      border:1px solid rgba(218,54,51,.3);text-decoration:none;">
+                <i class="fas fa-times"></i> Clear tag
+            </a>
+            {% endif %}
+            {% for tag in all_tags %}
+            <a href="?tag={{ tag.name }}{% if filters.status %}&status={{ filters.status }}{% endif %}{% if filters.priority %}&priority={{ filters.priority }}{% endif %}{% if filters.search %}&search={{ filters.search }}{% endif %}"
+               style="font-size:11px;padding:2px 10px;border-radius:10px;font-weight:600;
+                      text-decoration:none;
+                      background:{% if filters.tag == tag.name %}{{ tag.color }}33{% else %}{{ tag.color }}11{% endif %};
+                      color:{{ tag.color }};
+                      border:1px solid {% if filters.tag == tag.name %}{{ tag.color }}66{% else %}{{ tag.color }}33{% endif %};">
+                #{{ tag.name }}
+                {% if tag.tc %}<span style="opacity:.7;">({{ tag.tc }})</span>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -217,10 +246,25 @@
                         <span class="badge badge-critical" style="margin-left:4px;font-size:9px;">OVERDUE</span>
                         {% endif %}
                     </td>
-                    <td style="max-width:250px;">
+                    <td style="max-width:260px;">
                         <a href="{% url 'ticket_detail' ticket.ticket_id %}" style="color:var(--text-primary);font-weight:500;">
                             {{ ticket.title|truncatechars:50 }}
                         </a>
+                        {% with ticket.tags.all as ttags %}
+                        {% if ttags %}
+                        <div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;">
+                            {% for tag in ttags %}
+                            <a href="?tag={{ tag.name }}"
+                               style="font-size:10px;padding:1px 7px;border-radius:8px;
+                                      font-weight:600;text-decoration:none;
+                                      background:{{ tag.color }}22;color:{{ tag.color }};
+                                      border:1px solid {{ tag.color }}44;">
+                                #{{ tag.name }}
+                            </a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% endwith %}
                     </td>
                     <td>
                         {% if ticket.category %}

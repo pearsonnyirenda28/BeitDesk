@@ -55,12 +55,19 @@ urlpatterns = [
     path('templates/create/',                     views.template_create,     name='template_create'),
     path('templates/<int:pk>/delete/',            views.template_delete,     name='template_delete'),
 
+    # Tags
+    path('tags/',                                 views.tag_list,            name='tag_list'),
+    path('tags/<str:tag_name>/',                  views.tag_tickets,         name='tag_tickets'),
+
     # API
+    path('api/tags/',                             views.api_tags,            name='api_tags'),
+    path('api/tickets/<str:ticket_id>/tags/',     views.api_ticket_tags,     name='api_ticket_tags'),
     path('api/stats/',                            views.api_stats,           name='api_stats'),
     path('api/suggest/',                          views.api_suggest,         name='api_suggest'),
     path('api/learn/',                            views.api_learn,           name='api_learn'),
-    path('api/notifications/',                    views.api_notifications,   name='api_notifications'),
-    path('api/push/subscribe/',                   views.api_push_subscribe,  name='api_push_subscribe'),
+    path('api/notifications/',                    views.api_notifications,       name='api_notifications'),
+    path('api/notifications/read/',               views.api_notifications_read,  name='api_notifications_read'),
+    path('api/push/subscribe/',                   views.api_push_subscribe,      name='api_push_subscribe'),
     path('api/theme/',                            views.api_theme,           name='api_theme'),
     path('api/templates/',                        views.api_templates,       name='api_templates'),
     path('api/templates/<int:pk>/use/',           views.api_template_use,    name='api_template_use'),

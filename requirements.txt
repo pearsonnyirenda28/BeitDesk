@@ -8,8 +8,15 @@ python-dotenv==1.0.1
 # ── Database ──────────────────────────────────────────────────────────────────
 psycopg2-binary==2.9.12
 
-# ── Static Files & HTTPS ─────────────────────────────────────────────────────
+# ── Static Files ──────────────────────────────────────────────────────────────
 whitenoise==6.7.0
+
+# ── WebSocket / ASGI (Real-Time Notifications) ───────────────────────────────
+# Replaces WSGI runserver — handles both HTTP and WebSocket connections
+channels==4.3.2
+daphne>=4.1.2
+
+# ── HTTPS / LAN ───────────────────────────────────────────────────────────────
 werkzeug>=3.0.0
 
 # ── MFA ───────────────────────────────────────────────────────────────────────
@@ -22,4 +29,5 @@ pywebpush>=2.0.0
 cryptography>=42.0.0
 
 # ── Optional Production ───────────────────────────────────────────────────────
-# gunicorn>=21.0.0
+# gunicorn>=21.0.0        # HTTP-only (no WebSocket)
+# uvicorn[standard]>=0.30 # Alternative ASGI server

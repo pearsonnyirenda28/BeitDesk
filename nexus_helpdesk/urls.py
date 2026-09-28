@@ -49,6 +49,9 @@ urlpatterns = [
     path('admin/howto/', admin_howto, name='admin_howto'),
     path('admin/', admin.site.urls),
     path('', RedirectView.as_view(url='/dashboard/', permanent=False)),
+    # Favicon — browsers always request /favicon.ico at root
+    path('favicon.ico', RedirectView.as_view(
+        url='/static/img/favicon.ico', permanent=True), name='favicon'),
     # PWA routes — must be at root scope
     path('sw.js', service_worker, name='service_worker'),
     path('manifest.json', pwa_manifest, name='pwa_manifest'),

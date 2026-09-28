@@ -21,7 +21,14 @@ class Category(models.Model):
 
 
 class Tag(models.Model):
-    name = models.CharField(max_length=50, unique=True)
+    name        = models.CharField(max_length=50, unique=True)
+    color       = models.CharField(max_length=7, default='#1a6b30')
+    description = models.CharField(max_length=200, blank=True)
+    use_count   = models.PositiveIntegerField(default=0)
+    created_at  = models.DateTimeField(auto_now_add=True, null=True)
+
+    class Meta:
+        ordering = ['name']
 
     def __str__(self):
         return self.name
@@ -111,6 +118,15 @@ class Ticket(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status'], name='ticket_status_idx'),
+            models.Index(fields=['priority'], name='ticket_priority_idx'),
+            models.Index(fields=['assigned_to'], name='ticket_assigned_idx'),
+            models.Index(fields=['requester'], name='ticket_requester_idx'),
+            models.Index(fields=['created_at'], name='ticket_created_idx'),
+            models.Index(fields=['status','priority'], name='ticket_status_pri_idx'),
+            models.Index(fields=['source'], name='ticket_source_idx'),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.ticket_id:
@@ -252,6 +268,10 @@ class KnowledgeBase(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['is_published'], name='kb_published_idx'),
+            models.Index(fields=['created_at'], name='kb_created_idx'),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.slug:

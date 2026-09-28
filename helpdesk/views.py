@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.core.paginator import Paginator
 from datetime import timedelta
 from .models import (
-    Ticket, TicketComment, Category, AuditLog, GlossaryTerm, DatabaseYear,
+    Ticket, TicketComment, Tag, Category, AuditLog, GlossaryTerm, DatabaseYear,
     LearnedPhrase, KBArticle, Asset, TicketTemplate, RecurringTicket,
     DatabaseBackup, PendingNotification,
 )
@@ -63,66 +63,76 @@ def dashboard(request):
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start  = today_start - timedelta(days=7)
 
-    # ── Active year info ────────────────────────────────────────────────────
     active_year    = request.session.get('active_db_year')
     active_db_name = request.session.get('active_db_name', '')
     viewing_label  = f'{active_year} Records' if active_year else 'Current Year'
-
-    # When viewing a past year, today/week stats don't apply — zero them
-    is_past_year = bool(active_year)
+    is_past_year   = bool(active_year)
 
     try:
         tickets = Ticket.objects.all()
 
+        # ── Single aggregate query replaces 8 separate COUNTs ─────────────────
+        from django.db.models import Count, Avg, Q
+        agg = tickets.aggregate(
+            total_tickets   = Count('id'),
+            total_open      = Count('id', filter=Q(status__in=['OPEN','IN_PROGRESS','REOPENED'])),
+            total_pending   = Count('id', filter=Q(status='PENDING')),
+            total_closed    = Count('id', filter=Q(status='CLOSED')),
+            critical_open   = Count('id', filter=Q(status__in=['OPEN','IN_PROGRESS'], priority='CRITICAL')),
+            avg_resolution  = Avg('resolution_time_minutes', filter=Q(resolution_time_minutes__isnull=False)),
+            resolved_today  = Count('id', filter=Q(status='RESOLVED', resolved_at__gte=today_start)) if not is_past_year else Count('id', filter=Q(pk=None)),
+            resolved_week   = Count('id', filter=Q(resolved_at__gte=week_start)) if not is_past_year else Count('id', filter=Q(pk=None)),
+            new_week        = Count('id', filter=Q(created_at__gte=week_start)) if not is_past_year else Count('id', filter=Q(pk=None)),
+            overdue_count   = Count('id', filter=Q(
+                status__in=['OPEN','IN_PROGRESS','PENDING'],
+                due_date__isnull=False,
+                due_date__lt=now,
+            )) if not is_past_year else Count('id', filter=Q(pk=None)),
+        )
+
         stats = {
-            'total_open':           tickets.filter(status__in=['OPEN', 'IN_PROGRESS', 'REOPENED']).count(),
-            'total_pending':        tickets.filter(status='PENDING').count(),
-            'total_resolved_today': 0 if is_past_year else tickets.filter(
-                                        status='RESOLVED', resolved_at__gte=today_start).count(),
-            'total_closed':         tickets.filter(status='CLOSED').count(),
-            'critical_open':        tickets.filter(status__in=['OPEN', 'IN_PROGRESS'], priority='CRITICAL').count(),
-            'overdue_count':        0 if is_past_year else sum(
-                                        1 for t in tickets.filter(
-                                            status__in=['OPEN', 'IN_PROGRESS', 'PENDING'],
-                                            due_date__isnull=False) if t.is_overdue),
-            'avg_resolution_minutes': tickets.filter(
-                                        resolution_time_minutes__isnull=False
-                                      ).aggregate(avg=Avg('resolution_time_minutes'))['avg'] or 0,
-            'resolved_this_week':   0 if is_past_year else tickets.filter(resolved_at__gte=week_start).count(),
-            'new_this_week':        0 if is_past_year else tickets.filter(created_at__gte=week_start).count(),
-            'total_tickets':        tickets.count(),
+            'total_open':             agg['total_open']      or 0,
+            'total_pending':          agg['total_pending']   or 0,
+            'total_resolved_today':   agg['resolved_today']  or 0,
+            'total_closed':           agg['total_closed']    or 0,
+            'critical_open':          agg['critical_open']   or 0,
+            'overdue_count':          agg['overdue_count']   or 0,
+            'avg_resolution_minutes': agg['avg_resolution']  or 0,
+            'resolved_this_week':     agg['resolved_week']   or 0,
+            'new_this_week':          agg['new_week']        or 0,
+            'total_tickets':          agg['total_tickets']   or 0,
         }
 
-        recent_tickets   = tickets.select_related('requester', 'assigned_to', 'category').order_by('-created_at')[:10]
-        status_data      = list(tickets.values('status').annotate(count=Count('id')).order_by('status'))
-        category_data    = list(tickets.filter(category__isnull=False).values('category__name').annotate(count=Count('id')).order_by('-count')[:6])
-        priority_data    = list(tickets.values('priority').annotate(count=Count('id')).order_by('priority'))
-        agent_workload   = list(
-            tickets.filter(status__in=['OPEN', 'IN_PROGRESS'], assigned_to__isnull=False)
-            .values('assigned_to__username', 'assigned_to__first_name', 'assigned_to__last_name')
+        # ── All with select_related to avoid N+1 ──────────────────────────────
+        recent_tickets = tickets.select_related(
+            'requester', 'assigned_to', 'category'
+        ).prefetch_related('tags').order_by('-created_at')[:10]
+
+        # ── Batch chart queries ────────────────────────────────────────────────
+        status_data   = list(tickets.values('status').annotate(count=Count('id')).order_by('status'))
+        category_data = list(tickets.filter(category__isnull=False)
+                             .values('category__name').annotate(count=Count('id')).order_by('-count')[:6])
+        priority_data = list(tickets.values('priority').annotate(count=Count('id')).order_by('priority'))
+        agent_workload = list(
+            tickets.filter(status__in=['OPEN','IN_PROGRESS'], assigned_to__isnull=False)
+            .values('assigned_to__username','assigned_to__first_name','assigned_to__last_name')
             .annotate(count=Count('id')).order_by('-count')[:5]
         )
 
     except Exception:
-        # DB for this year not yet set up — show empty state
-        stats          = {k: 0 for k in ['total_open','total_pending','total_resolved_today',
-                                          'total_closed','critical_open','overdue_count',
-                                          'avg_resolution_minutes','resolved_this_week',
-                                          'new_this_week','total_tickets']}
-        recent_tickets = []
-        status_data    = []
-        category_data  = []
-        priority_data  = []
-        agent_workload = []
+        stats = {k: 0 for k in ['total_open','total_pending','total_resolved_today',
+                                 'total_closed','critical_open','overdue_count',
+                                 'avg_resolution_minutes','resolved_this_week',
+                                 'new_this_week','total_tickets']}
+        recent_tickets = []; status_data = []; category_data = []
+        priority_data  = []; agent_workload = []
 
-    # VoIP stats — only meaningful for current year
     if is_past_year:
-        voip_stats  = {'active_calls': 0, 'calls_today': 0, 'missed_today': 0, 'avg_talk_today': 0}
+        voip_stats = {'active_calls':0,'calls_today':0,'missed_today':0,'avg_talk_today':0}
         active_calls = []
     else:
         voip_stats, active_calls = get_voip_stats(today_start)
 
-    # Audit — scoped to role as before
     try:
         if request.user.is_staff:
             recent_audit = AuditLog.objects.select_related('user').order_by('-timestamp')[:10]
@@ -133,20 +143,12 @@ def dashboard(request):
         recent_audit = []
 
     context = {
-        'stats':          stats,
-        'voip_stats':     voip_stats,
-        'active_calls':   active_calls,
-        'recent_tickets': recent_tickets,
-        'status_data':    status_data,
-        'category_data':  category_data,
-        'priority_data':  priority_data,
-        'agent_workload': agent_workload,
-        'recent_audit':   recent_audit,
-        # Year context for the banner
-        'active_year':    active_year,
-        'active_db_name': active_db_name,
-        'viewing_label':  viewing_label,
-        'is_past_year':   is_past_year,
+        'stats': stats, 'voip_stats': voip_stats, 'active_calls': active_calls,
+        'recent_tickets': recent_tickets, 'status_data': status_data,
+        'category_data': category_data, 'priority_data': priority_data,
+        'agent_workload': agent_workload, 'recent_audit': recent_audit,
+        'active_year': active_year, 'active_db_name': active_db_name,
+        'viewing_label': viewing_label, 'is_past_year': is_past_year,
     }
     return render(request, 'helpdesk/dashboard.html', context)
 
@@ -160,10 +162,15 @@ def ticket_list(request):
 
     try:
         # Staff and admins see all tickets; regular users see only theirs
+        # prefetch_related('tags') prevents N+1 when rendering tag chips on each row
         if request.user.is_staff:
-            tickets = Ticket.objects.select_related('requester', 'assigned_to', 'category').all()
+            tickets = Ticket.objects.select_related(
+                'requester', 'assigned_to', 'category'
+            ).prefetch_related('tags').all()
         else:
-            tickets = Ticket.objects.select_related('requester', 'assigned_to', 'category').filter(
+            tickets = Ticket.objects.select_related(
+                'requester', 'assigned_to', 'category'
+            ).prefetch_related('tags').filter(
                 Q(requester=request.user) | Q(assigned_to=request.user)
             )
 
@@ -222,28 +229,46 @@ def ticket_list(request):
         if source:
             tickets = tickets.filter(source=source)
 
+        # Tag filter
+        tag_filter = request.GET.get('tag', '')
+        if tag_filter:
+            try:
+                tickets = tickets.filter(tags__name=tag_filter)
+            except Exception:
+                pass
+
         total_count  = tickets.count()
         paginator    = Paginator(tickets, 20)
         tickets_page = paginator.get_page(request.GET.get('page', 1))
         categories   = Category.objects.all()
+        try:
+            from django.db.models import Count as _Count
+            all_tags = Tag.objects.annotate(
+                tc=_Count('ticket', distinct=True)
+            ).order_by('-tc','name')
+        except Exception:
+            all_tags = []
 
     except Exception:
         db_error     = True
         tickets_page = []
         categories   = []
         total_count  = 0
-        status = priority = category = assigned = search = source = ''
+        all_tags     = []
+        status = priority = category = assigned = search = source = tag_filter = ''
         date_from = date_to = date_preset = ''
 
     context = {
         'tickets':      tickets_page,
         'categories':   categories,
+        'all_tags':     all_tags,
         'filters': {
             'status': status, 'priority': priority,
             'category': category, 'assigned': assigned,
             'search': search, 'source': source,
             'date_from': date_from, 'date_to': date_to,
             'date_preset': date_preset,
+            'tag': tag_filter,
         },
         'status_choices':   Ticket.STATUS_CHOICES,
         'priority_choices': Ticket.PRIORITY_CHOICES,
@@ -282,6 +307,10 @@ def ticket_detail(request, ticket_id):
                 log_action(request, AuditLog.ACTION_COMMENT, 'Ticket',
                            ticket.ticket_id, str(ticket),
                            notes=f'Comment: {comment.body[:100]}')
+                try:
+                    from helpdesk.notifications import notify_new_comment
+                    notify_new_comment(ticket, comment)
+                except Exception: pass
                 messages.success(request, 'Comment added.')
                 return redirect('ticket_detail', ticket_id=ticket_id)
 
@@ -299,8 +328,8 @@ def ticket_detail(request, ticket_id):
                            ticket.ticket_id, str(ticket),
                            changes={'status': {'from': old_status, 'to': new_status}})
                 try:
-                    from helpdesk.notifications import notify_status_change
-                    notify_status_change(ticket, old_status, new_status, request.user)
+                    from helpdesk.notifications import notify_ticket_status
+                    notify_ticket_status(ticket, old_status, request.user)
                 except Exception: pass
                 messages.success(request, f'Status changed to {ticket.get_status_display()}.')
                 return redirect('ticket_detail', ticket_id=ticket_id)
@@ -321,7 +350,7 @@ def ticket_detail(request, ticket_id):
             if ticket.assigned_to:
                 try:
                     from helpdesk.notifications import notify_ticket_assigned
-                    notify_ticket_assigned(ticket, ticket.assigned_to, request.user)
+                    notify_ticket_assigned(ticket)
                 except Exception: pass
             messages.success(request, 'Ticket assignment updated.')
             return redirect('ticket_detail', ticket_id=ticket_id)
@@ -355,11 +384,12 @@ def ticket_detail(request, ticket_id):
     agents = User.objects.filter(is_staff=True, is_active=True)
 
     context = {
-        'ticket': ticket,
-        'comment_form': comment_form,
-        'audit_trail': audit_trail,
-        'agents': agents,
+        'ticket':         ticket,
+        'comment_form':   comment_form,
+        'audit_trail':    audit_trail,
+        'agents':         agents,
         'status_choices': Ticket.STATUS_CHOICES,
+        'all_tags':       Tag.objects.order_by('name'),
     }
     return render(request, 'helpdesk/ticket_detail.html', context)
 
@@ -485,6 +515,9 @@ def reports(request):
             'voip_completed':  voip_completed,
             'voip_missed':     voip_missed,
             'voip_avg_duration': voip_avg_duration,
+            'tag_cloud':       list(Tag.objects.annotate(
+                tc=Count('ticket', distinct=True)
+            ).filter(tc__gt=0).order_by('-tc')[:20]),
         }
     except Exception:
         context = {
@@ -842,22 +875,51 @@ def api_learn(request):
 
 # ── Notifications poll ────────────────────────────────────────────────────────
 def api_notifications(request):
+    """Return notifications in rich format for the YouTube-style panel."""
     if not request.user.is_authenticated:
-        return JsonResponse({'notifications':[]})
+        return JsonResponse({'notifications': [], 'unread': 0})
+
     from helpdesk.models import PendingNotification
-    # Get IDs first, then fetch and update separately (can't update a sliced queryset)
-    pending_ids = list(
-        PendingNotification.objects.filter(user=request.user, delivered=False)
-        .order_by('created_at')
-        .values_list('id', flat=True)[:10]
-    )
-    pending = PendingNotification.objects.filter(id__in=pending_ids)
+
+    # Return last 50 notifications (read + unread) for the panel
+    notifs = PendingNotification.objects.filter(
+        user=request.user
+    ).order_by('-created_at')[:50]
+
     items = []
-    for n in pending:
-        try: items.append(json.loads(n.payload))
-        except: pass
-    pending.update(delivered=True)
-    return JsonResponse({'notifications':items,'count':len(items)})
+    for n in notifs:
+        try:
+            payload = json.loads(n.payload)
+            payload['id']         = n.pk
+            payload['read']       = n.delivered
+            payload['created_at'] = n.created_at.isoformat() if n.created_at else None
+            items.append(payload)
+        except Exception:
+            pass
+
+    unread = sum(1 for i in items if not i.get('read'))
+    return JsonResponse({'notifications': items, 'unread': unread, 'count': len(items)})
+
+
+@login_required
+def api_notifications_read(request):
+    """Mark one or all notifications as read."""
+    if request.method != 'POST':
+        return JsonResponse({'ok': False}, status=405)
+    from helpdesk.models import PendingNotification
+    try:
+        data = json.loads(request.body)
+        if data.get('all'):
+            PendingNotification.objects.filter(
+                user=request.user, delivered=False
+            ).update(delivered=True)
+        elif data.get('id'):
+            PendingNotification.objects.filter(
+                pk=data['id'], user=request.user
+            ).update(delivered=True)
+        return JsonResponse({'ok': True})
+    except Exception as e:
+        return JsonResponse({'ok': False, 'error': str(e)})
 
 
 def api_push_subscribe(request):
@@ -1757,3 +1819,101 @@ def portal_ticket(request, ticket_id):
     return render(request, 'helpdesk/portal_ticket.html', {
         'ticket': ticket, 'comments': comments,
     })
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# TAGS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@login_required
+def tag_list(request):
+    if not request.user.is_staff:
+        messages.error(request, 'IT Staff access required.')
+        return redirect('dashboard')
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'create':
+            name  = request.POST.get('name','').strip().lower().replace(' ','-')
+            color = request.POST.get('color','#1a6b30').strip()
+            desc  = request.POST.get('description','').strip()
+            if name:
+                _, created = Tag.objects.get_or_create(
+                    name=name, defaults={'color':color,'description':desc})
+                if created:
+                    messages.success(request, f'Tag #{name} created.')
+                else:
+                    messages.warning(request, f'Tag #{name} already exists.')
+            else:
+                messages.error(request, 'Tag name is required.')
+        elif action == 'delete' and request.user.is_superuser:
+            tag = get_object_or_404(Tag, pk=request.POST.get('tag_id'))
+            name = tag.name
+            tag.delete()
+            messages.success(request, f'Tag #{name} deleted.')
+        elif action == 'edit':
+            tag = get_object_or_404(Tag, pk=request.POST.get('tag_id'))
+            tag.color = request.POST.get('color', tag.color)
+            tag.description = request.POST.get('description', tag.description)
+            tag.save(update_fields=['color','description'])
+            messages.success(request, f'Tag #{tag.name} updated.')
+        return redirect('tag_list')
+
+    from django.db.models import Count
+    try:
+        tags = Tag.objects.annotate(
+            ticket_count=Count('ticket', distinct=True)
+        ).order_by('-ticket_count','-use_count','name')
+        total = tags.count()
+    except Exception:
+        # Migration not yet applied — graceful fallback
+        tags = Tag.objects.all()
+        for t in tags:
+            t.ticket_count = 0
+            t.use_count = getattr(t, 'use_count', 0)
+        total = tags.count()
+        messages.warning(request,
+            'Run "py manage.py migrate" to enable full tag features.')
+    return render(request, 'helpdesk/tag_list.html', {
+        'tags': tags, 'total': total,
+    })
+
+
+@login_required
+def tag_tickets(request, tag_name):
+    """View all tickets with a specific tag."""
+    tag = get_object_or_404(Tag, name=tag_name)
+    tickets = tag.ticket_set.select_related(
+        'requester','assigned_to','category'
+    ).order_by('-created_at')
+    return render(request, 'helpdesk/tag_tickets.html', {
+        'tag': tag, 'tickets': tickets, 'total': tickets.count(),
+    })
+
+
+def api_tags(request):
+    from django.http import JsonResponse
+    tags = list(Tag.objects.values('id','name','color','description').order_by('name'))
+    return JsonResponse({'tags': tags})
+
+
+@login_required
+def api_ticket_tags(request, ticket_id):
+    from django.http import JsonResponse
+    from django.db.models import F
+    if not request.user.is_staff:
+        return JsonResponse({'error':'forbidden'}, status=403)
+    ticket = get_object_or_404(Ticket, ticket_id=ticket_id)
+    if request.method == 'POST':
+        import json as _json
+        data = _json.loads(request.body)
+        tag  = get_object_or_404(Tag, pk=data.get('tag_id'))
+        if data.get('remove'):
+            ticket.tags.remove(tag)
+            log_action(request, AuditLog.ACTION_UPDATE, 'Ticket',
+                       ticket.ticket_id, ticket.title, notes=f'Removed tag #{tag.name}')
+        else:
+            ticket.tags.add(tag)
+            Tag.objects.filter(pk=tag.pk).update(use_count=F('use_count')+1)
+            log_action(request, AuditLog.ACTION_UPDATE, 'Ticket',
+                       ticket.ticket_id, ticket.title, notes=f'Added tag #{tag.name}')
+    return JsonResponse({'tags': list(ticket.tags.values('id','name','color'))})

@@ -303,3 +303,45 @@ By clicking "I Accept — Enter BeitDesk" you confirm that you have read, fully 
             self.stdout.write(self.style.SUCCESS('  ✓ T&C v1.0 seeded'))
         else:
             self.stdout.write('  ℹ  T&C already exists, skipping')
+
+        # ── Tags ─────────────────────────────────────────────────────────────
+        from helpdesk.models import Tag
+        DEFAULT_TAGS = [
+            ('waiting-on-user',  '#f59e0b','Waiting for user to respond'),
+            ('waiting-on-vendor','#f97316','Waiting for external vendor'),
+            ('network-outage',   '#ef4444','Affects network connectivity'),
+            ('vip',             '#c9a227','High-priority user — escalate'),
+            ('recurring',       '#8b5cf6','Issue happens repeatedly'),
+            ('hardware-fault',  '#64748b','Physical hardware failing'),
+            ('software-bug',    '#3b82f6','Software defect or bug'),
+            ('access-rights',   '#06b6d4','Permissions change needed'),
+            ('planned-work',    '#22c55e','Scheduled maintenance'),
+            ('training',        '#10b981','User needs guidance'),
+            ('finance-dept',    '#a78bfa','Finance Department request'),
+            ('revenue-dept',    '#f472b6','Revenue Department request'),
+            ('data-loss',       '#dc2626','Risk or actual data loss'),
+            ('workaround',      '#6b7280','Temporary fix applied'),
+        ]
+        tag_count = 0
+        for name, color, desc in DEFAULT_TAGS:
+            _, made = Tag.objects.get_or_create(
+                name=name, defaults={'color':color,'description':desc})
+            if made:
+                tag_count += 1
+        if tag_count:
+            self.stdout.write(self.style.SUCCESS(f'  ✓ {tag_count} tags seeded'))
+        else:
+            self.stdout.write('  ℹ  Tags already exist, skipping')
+
+        # Apply some demo tags to existing tickets
+        try:
+            tickets = Ticket.objects.all()[:6]
+            tag_names = ['waiting-on-user','hardware-fault','software-bug',
+                         'vip','network-outage','training']
+            for i, ticket in enumerate(tickets):
+                tname = tag_names[i % len(tag_names)]
+                tag = Tag.objects.filter(name=tname).first()
+                if tag:
+                    ticket.tags.add(tag)
+        except Exception:
+            pass
